@@ -1,4 +1,4 @@
-
+﻿
 using FSO.Client;
 using FSO.Client.Debug;
 using FSO.Client.UI.Controls;
@@ -148,6 +148,17 @@ namespace Simitone.Client.UI.Screens
                 }
                 World.RestoreTerrainToCenterTile();
             }
+        }
+
+        /// <summary>The lowest level the view goes down to: the basement (0), in 2D and 3D.</summary>
+        public sbyte MinLevel => 0;
+
+        private static readonly string[] FloorNameList = new string[] { "Bsmt", "1st", "2nd", "3rd", "4th", "5th" };
+
+        /// <summary>A level's short name for the floor buttons: "Bsmt" for the basement (level 0), then "1st"...</summary>
+        public static string FloorName(int level)
+        {
+            return (level >= 0 && level < FloorNameList.Length) ? FloorNameList[level] : level.ToString();
         }
 
         public sbyte Level

@@ -1154,6 +1154,89 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
                     Parameters = new List<int> { }
                 }
             });
+
+            // foundations and decks, as in The Sims 2 (Simitone.Client.UI.Panels.LotControls.UIFoundationTools)
+            var foundationRes = new Simitone.Client.UI.Panels.LotControls.UICatalogFoundationResProvider();
+            var stepsRes = new Simitone.Client.UI.Panels.LotControls.UICatalogFoundationStepsResProvider();
+            // steps: one entry per staircase, its bottom piece; plain steps if the game has none to take
+            var staircases = Simitone.Client.UI.Panels.LotControls.UICatalogFoundationStepsResProvider.Staircases();
+            foreach (var stair in staircases)
+            {
+                FullCategory.Insert(0, new UICatalogElement
+                {
+                    Item = new ObjectCatalogItem()
+                    {
+                        Name = "Foundation Steps",
+                        Category = 18,
+                        Price = (uint)FSO.SimAntics.Utils.VMFoundationTools.StepsPrice(stair.GUID),
+                    },
+                    Special = new UISpecialCatalogElement
+                    {
+                        Control = typeof(Simitone.Client.UI.Panels.LotControls.UIFoundationStepsPlacer),
+                        ResID = stair.GUID,
+                        Res = stepsRes,
+                        Parameters = new List<int> { (int)stair.GUID }
+                    }
+                });
+            }
+            if (staircases.Count == 0)
+            {
+                FullCategory.Insert(0, new UICatalogElement
+                {
+                    Item = new ObjectCatalogItem()
+                    {
+                        Name = "Foundation Steps",
+                        Category = 18,
+                        Price = (uint)FSO.SimAntics.VMArchitecture.FoundationStepsPrice,
+                    },
+                    Special = new UISpecialCatalogElement
+                    {
+                        Control = typeof(Simitone.Client.UI.Panels.LotControls.UIFoundationStepsPlacer),
+                        ResID = Simitone.Client.UI.Panels.LotControls.UICatalogFoundationResProvider.StepsID,
+                        Res = foundationRes,
+                        Parameters = new List<int> { }
+                    }
+                });
+            }
+            // basements, as in The Sims 2 (Simitone.Client.UI.Panels.LotControls.UIBasementPlacer)
+            FullCategory.Insert(0, new UICatalogElement
+            {
+                Item = new ObjectCatalogItem()
+                {
+                    Name = "Basement",
+                    Category = 18,
+                    Price = (uint)FSO.SimAntics.VMArchitecture.BasementTilePrice,
+                },
+                Special = new UISpecialCatalogElement
+                {
+                    Control = typeof(Simitone.Client.UI.Panels.LotControls.UIBasementPlacer),
+                    ResID = Simitone.Client.UI.Panels.LotControls.UICatalogFoundationResProvider.BasementID,
+                    Res = foundationRes,
+                    Parameters = new List<int> { }
+                }
+            });
+            foreach (var kind in new[] { FoundationKind.ColumnDeck, FoundationKind.LatticedDeck, FoundationKind.Foundation })
+            {
+                var id = (kind == FoundationKind.LatticedDeck) ? Simitone.Client.UI.Panels.LotControls.UICatalogFoundationResProvider.LatticedDeckID
+                    : (kind == FoundationKind.ColumnDeck) ? Simitone.Client.UI.Panels.LotControls.UICatalogFoundationResProvider.ColumnDeckID
+                    : Simitone.Client.UI.Panels.LotControls.UICatalogFoundationResProvider.FoundationID;
+                FullCategory.Insert(0, new UICatalogElement
+                {
+                    Item = new ObjectCatalogItem()
+                    {
+                        Name = foundationRes.GetName(id),
+                        Category = 18,
+                        Price = (uint)FSO.SimAntics.Utils.VMFoundationTools.TilePrice(kind),
+                    },
+                    Special = new UISpecialCatalogElement
+                    {
+                        Control = typeof(Simitone.Client.UI.Panels.LotControls.UIFoundationPlacer),
+                        ResID = id,
+                        Res = foundationRes,
+                        Parameters = new List<int> { (int)kind }
+                    }
+                });
+            }
         }
 
         public override void GameResized()
