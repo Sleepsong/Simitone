@@ -56,6 +56,9 @@ namespace Simitone.Client.UI.Panels
         public UIMainPanelMode Mode;
 
         private UITextBox CatalogSearchField;
+
+        /// <summary>The catalog's search box, when it's shown (buy/build mode).</summary>
+        public UITextBox VisibleSearchField => (CatalogSearchField?.Visible ?? false) ? CatalogSearchField : null;
         private UILabel SearchPlaceholder;
         private bool _lastLeftButtonDown;
 
@@ -80,36 +83,39 @@ namespace Simitone.Client.UI.Panels
 
         private List<UICategory> LiveCategories = new List<UICategory>()
         {
-            new UICategory() { ID = 0, IconName = "live_motives.png" },
-            new UICategory() { ID = 1, IconName = "live_job.png" },
-            new UICategory() { ID = 2, IconName = "live_personality.png" },
-            new UICategory() { ID = 3, IconName = "live_relationships.png" },
-            new UICategory() { ID = 4, IconName = "live_inventory.png" }
+            new UICategory() { ID = 0, IconName = "live_motives.png", Name = "Needs" },
+            new UICategory() { ID = 1, IconName = "live_job.png", Name = "Job" },
+            new UICategory() { ID = 2, IconName = "live_personality.png", Name = "Personality" },
+            new UICategory() { ID = 3, IconName = "live_relationships.png", Name = "Relationships" },
+            new UICategory() { ID = 4, IconName = "live_inventory.png", Name = "Inventory" }
         };
 
 
         private List<UICategory> BuyCategories = new List<UICategory>()
         {
-            new UICategory() { ID = 0, IconName = "cat_seat.png" },
-            new UICategory() { ID = 1, IconName = "cat_surf.png" },
-            new UICategory() { ID = 2, IconName = "cat_appl.png" },
-            new UICategory() { ID = 3, IconName = "cat_elec.png" },
-            new UICategory() { ID = 4, IconName = "cat_plum.png" },
-            new UICategory() { ID = 5, IconName = "cat_deco.png" },
-            new UICategory() { ID = 6, IconName = "cat_misc.png" },
-            new UICategory() { ID = 7, IconName = "cat_ligt.png" },
+            new UICategory() { ID = 0, IconName = "cat_seat.png", Name = "Seating" },
+            new UICategory() { ID = 1, IconName = "cat_surf.png", Name = "Surfaces" },
+            new UICategory() { ID = 2, IconName = "cat_appl.png", Name = "Appliances" },
+            new UICategory() { ID = 3, IconName = "cat_elec.png", Name = "Electronics" },
+            new UICategory() { ID = 4, IconName = "cat_plum.png", Name = "Plumbing" },
+            new UICategory() { ID = 5, IconName = "cat_deco.png", Name = "Decorative" },
+            new UICategory() { ID = 6, IconName = "cat_misc.png", Name = "Miscellaneous" },
+            new UICategory() { ID = 7, IconName = "cat_ligt.png", Name = "Lighting" },
         };
 
         private List<UICategory> BuildCategories = new List<UICategory>()
         {
-            new UICategory() { ID = 0, IconName = "cat_build_arch.png" },
-            new UICategory() { ID = 1, IconName = "cat_build_outs.png" },
-            new UICategory() { ID = 2, IconName = "cat_build_objs.png" },
+            new UICategory() { ID = 0, IconName = "cat_build_arch.png", Name = "Walls, floors and roofs" },
+            new UICategory() { ID = 1, IconName = "cat_build_outs.png", Name = "Outdoors" },
+            new UICategory() { ID = 2, IconName = "cat_build_objs.png", Name = "Doors, windows and more" },
         };
+
+        // five option buttons need slightly tighter spacing than 120 to fit a 1024 wide window
+        private const float OptionsSpacing = 110f;
 
         private List<UICategory> OptionsCategories = new List<UICategory>()
         {
-            new UICategory() { ID = 0, IconName = "cat_build_arch.png" },
+            new UICategory() { ID = 0, IconName = "cat_build_arch.png", Name = "Options" },
         };
 
         public UIMainPanel(TS1GameScreen game) : base()
@@ -273,7 +279,8 @@ namespace Simitone.Client.UI.Panels
                         new UICatFunc(GameFacade.Strings.GetString("145", "3"), "opt_save.png", () => { Game.Save(); }),
                         new UICatFunc(GameFacade.Strings.GetString("145", "1"), "opt_neigh.png", () => { Game.ReturnToNeighbourhood(); }),
                         new UICatFunc(GameFacade.Strings.GetString("145", "5"), "opt_quit.png", () => { Game.CloseAttempt(); }),
-                    });
+                        new UICatFunc("Settings", "opt_settings.png", () => { UIScreen.GlobalShowDialog(new UIOptionsAlert(), true); }),
+                    }, OptionsSpacing);
                     AddFreeWillToggle(panel);
                     break;
             }
@@ -564,10 +571,10 @@ namespace Simitone.Client.UI.Panels
 
         private void AddFreeWillToggle(UISubpanel parent)
         {
-            // Index 3 (4th button) to match spacing of existing buttons
-            // Existing buttons use: 50 + i * 120f for button X, 50 + i * 120f - 27 for label X
-            int index = 3;
-            float buttonX = 50 + index * 120f;
+            // Index 4 (5th button, after Graphics) to match spacing of existing buttons
+            // Existing buttons use: 50 + i * spacing for button X, 50 + i * spacing - 27 for label X
+            int index = 4;
+            float buttonX = 50 + index * OptionsSpacing;
             float labelX = buttonX - 27;
 
             var label = new UILabel();

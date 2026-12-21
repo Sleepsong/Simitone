@@ -263,10 +263,17 @@ Simitone finds The Sims 1 installation in this priority order:
 **Graphics & Performance:**
 ```bash
 -dx / -gl        # Force DirectX or OpenGL rendering
--3d              # Enable 3D mode in the game (can be toggled on or off with F12)
+-3d              # Enable 3D mode (remembered for later launches; F12 switches Full 3D / Hybrid)
+-aa              # Force anti-aliasing on
 -jit             # Enable JIT compilation for SimAntics (faster gameplay, slower startup)
--hz <rate>       # Set refresh rate
+-hz<rate>        # Set refresh rate, e.g. -hz120
 ```
+
+**Options:** open the options dialog from the **...** button on the neighbourhood screen, or from
+**Options > Settings** while on a lot. The **Graphics** tab changes lighting quality, anti-aliasing,
+3D mode, windowed/fullscreen, window size and refresh rate; **Sound & Controls** sets music, sound
+effect, voice and ambience volume and edge scrolling. Changes apply immediately (turning 3D mode
+on or off takes effect after a restart) and are saved to `config.ini`.
 
 **Other Options:**
 ```bash
@@ -274,6 +281,13 @@ Simitone finds The Sims 1 installation in this priority order:
 -lang <code>     # Set language
 -nosound         # Disable audio
 ```
+
+**Diagnostic logs** (written to the user data folder, off unless asked for; in Steam, add them to the game's Launch Options):
+```bash
+-logs            # simantics-errors.log (script errors, with every VM frame), gamepad.log (controllers and focus),
+                 # discord.log (Rich Presence, where built in) and simitone_debug.log
+```
+`crash.log` is always written when the game crashes, since a crash leaves no other record.
 
 ### Foundations
 
