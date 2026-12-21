@@ -342,6 +342,8 @@ namespace Simitone.Client.UI.Panels
 
         public void Cancel()
         {
+            //nothing held: the pick up panel's Cancel can still be clicked while it fades out after a put down
+            if (Holding == null) return;
             Holding.Dir = Holding.OriginalDir;
             OnDelete?.Invoke(Holding, null);
             ClearSelected();
@@ -578,6 +580,7 @@ namespace Simitone.Client.UI.Panels
 
         public void RotateObject(int notches)
         {
+            if (Holding == null) return; //(the touch rotate buttons, as the pick up panel)
             Direction newDir;
             if (notches > 0)
             {
