@@ -78,6 +78,10 @@ namespace Simitone.Client.UI.DualScreen
         /// <summary>Beside the switch for the controller's hints on the screen the game is on.</summary>
         public static string HintsLabel => "Button hints on " + OtherScreen;
 
+        // ---- the marker on the game's screen while a message or a question waits on this one
+        public static string ReadOnOther => "Read it on " + OtherScreen;
+        public static string AnswerOnOther => "Answer on " + OtherScreen;
+
         /// <summary>
         /// One line of the controls list: the controller's button or buttons, by the names UIDualOptions knows (LS, RS,
         /// DPAD, A, B, X, Y, LB, RB, LT, RT, SELECT, START, L3, R3; A, B, X and Y are the Xbox places, whatever the

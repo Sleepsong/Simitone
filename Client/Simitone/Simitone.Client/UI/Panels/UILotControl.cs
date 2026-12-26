@@ -213,8 +213,8 @@ namespace Simitone.Client.UI.Panels
             //return if same dialog as before, or not ours
             if ((info == null || info.Block) && BlockingDialog != null)
             {
-                //cancel current dialog because it's no longer valid
-                UIScreen.RemoveDialog(BlockingDialog);
+                //cancel current dialog because it's no longer valid (wherever it's shown)
+                BlockingDialog.Remove();
                 LastDialogID = 0;
                 BlockingDialog = null;
             }
@@ -317,38 +317,39 @@ namespace Simitone.Client.UI.Panels
                     return;
             }
 
-            var alert = new UIMobileAlert(options);
+            //its icon first: the alert takes it before it shows
+            Texture2D icon = null;
+            var entity = info.Icon;
+            //the dialog's icon type: 0 auto, 1 none, 2 neighbor, 3 indexed (the object's BMP_ 5000 + index), 4 named
+            var iconType = ((int)(info.Operand?.Flags ?? 0) >> 1) & 7;
+            if (iconType != 1)
+            {
+                var picture = (iconType == 3) ? entity?.Object.Resource.Get<FSO.Files.Formats.IFF.Chunks.BMP>((ushort)(5000 + info.Operand.IconNameStringID)) : null;
+                if (picture != null)
+                    icon = picture.GetTexture(GameFacade.GraphicsDevice); //e.g. the phone's prank call and money chance pictures
+                else if (entity is VMGameObject)
+                {
+                    var objects = entity.MultitileGroup.Objects;
+                    ObjectComponent[] objComps = new ObjectComponent[objects.Count];
+                    for (int i = 0; i < objects.Count; i++)
+                    {
+                        objComps[i] = (ObjectComponent)objects[i].WorldUI;
+                    }
+                    icon = World.GetObjectThumb(objComps, entity.MultitileGroup.GetBasePositions(), GameFacade.GraphicsDevice);
+                }
+                else if (info.IconNeighborGUID != 0) icon = Model.UIIconCache.GetNeighbor(info.IconNeighborGUID);
+            }
 
-            UIScreen.GlobalShowDialog(alert, true);
+            //with two screens, on the second one, and the lot's screen stays clear (see DualMessages); one for a lot
+            //that has since been left goes without an answer
+            var alert = DualScreen.DualMessages.Show(options,
+                (shown) => { if (icon != null) shown.SetIcon(icon, 256, 256); },
+                () => (Parent as TS1GameScreen)?.LotControl == this);
 
             if (info.Block)
             {
                 BlockingDialog = alert;
                 LastDialogID = info.DialogID;
-            }
-
-            var entity = info.Icon;
-            //the dialog's icon type: 0 auto, 1 none, 2 neighbor, 3 indexed (the object's BMP_ 5000 + index), 4 named
-            var iconType = ((int)(info.Operand?.Flags ?? 0) >> 1) & 7;
-            if (iconType == 1) return;
-            var picture = (iconType == 3) ? entity?.Object.Resource.Get<FSO.Files.Formats.IFF.Chunks.BMP>((ushort)(5000 + info.Operand.IconNameStringID)) : null;
-            if (picture != null)
-                alert.SetIcon(picture.GetTexture(GameFacade.GraphicsDevice), 256, 256); //e.g. the phone's prank call and money chance pictures
-            else if (entity is VMGameObject)
-            {
-                var objects = entity.MultitileGroup.Objects;
-                ObjectComponent[] objComps = new ObjectComponent[objects.Count];
-                for (int i = 0; i < objects.Count; i++)
-                {
-                    objComps[i] = (ObjectComponent)objects[i].WorldUI;
-                }
-                var thumb = World.GetObjectThumb(objComps, entity.MultitileGroup.GetBasePositions(), GameFacade.GraphicsDevice);
-                alert.SetIcon(thumb, 256, 256);
-            }
-            else if (info.IconNeighborGUID != 0)
-            {
-                var head = Model.UIIconCache.GetNeighbor(info.IconNeighborGUID);
-                if (head != null) alert.SetIcon(head, 256, 256);
             }
         }
 

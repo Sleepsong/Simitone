@@ -40,7 +40,15 @@ namespace Simitone.Client.UI.Panels
             }
         }
 
-        public UIMobileAlert(UIAlertOptions options) : base()
+        public UIMobileAlert(UIAlertOptions options) : this(options, null)
+        {
+        }
+
+        /// <summary>
+        /// <paramref name="hostSize"/>: for an alert shown somewhere other than the game's screen, the size of that
+        /// place (see <see cref="UIMobileDialog.HostSize"/>); null for one of the game screen's dialogs.
+        /// </summary>
+        public UIMobileAlert(UIAlertOptions options, Point? hostSize) : base(hostSize)
         {
             this.m_Options = options;
 
@@ -119,6 +127,17 @@ namespace Simitone.Client.UI.Panels
         public override void GameResized()
         {
             base.GameResized();
+            RefreshSize();
+        }
+
+        public override void Rehost(Point? hostSize)
+        {
+            base.Rehost(hostSize);
+            //(buttons made narrower for somewhere narrow are the game's width again on its screen)
+            var least = LeastButtonWidth(Width, HostSize != null);
+            foreach (var button in Buttons)
+                if (button.Width < least) button.Width = least;
+            ComputeText(); //(for the new width, before the height is worked out from it)
             RefreshSize();
         }
 
@@ -233,7 +252,8 @@ namespace Simitone.Client.UI.Panels
             var btn = new UIBigButton(type == UIAlertButtonType.OK || type == UIAlertButtonType.Yes);
             btn.Visible = false;
             btn.Caption = label;
-            if (btn.Width < 275) btn.Width = 275;
+            var least = LeastButtonWidth(Width, HostSize != null);
+            if (btn.Width < least) btn.Width = least;
 
             if (InternalHandler)
                 btn.OnButtonClick += new ButtonClickDelegate(x =>
@@ -245,6 +265,15 @@ namespace Simitone.Client.UI.Panels
 
             this.Add(btn);
             return btn;
+        }
+
+        /// <summary>
+        /// The narrowest a button is made: 275 on the game's screen. Somewhere narrower (the second screen), what
+        /// lets three still fit in a row (Yes, No and Cancel), down to 200.
+        /// </summary>
+        public static int LeastButtonWidth(int dialogWidth, bool hosted)
+        {
+            return hosted ? Math.Min(275, Math.Max(200, (dialogWidth - 104) / 3)) : 275;
         }
 
         private void HandleClose()

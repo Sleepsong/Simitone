@@ -71,7 +71,8 @@ screens and the bottom screen's window and drawing.
      to end the search.
    - in options mode: **Save**, **Neighborhood**, **Quit**, **Settings** and **Free Will**, the main panel's own
      buttons, in a row under a title bar. Save says **Saved** when it has; Free Will says whether it's on. What the
-     others open (the settings, the question before leaving) opens on the top screen, as every dialog does. Under
+     others open is the game's own: the settings open on the top screen, and the question before leaving is asked
+     on the bottom one, as the lot's questions are (see below). Under
      them, **Controls** lists the controller's buttons, a mode at a time (**Any mode**, **Live**, **Buy and
      build**), drawn as the top screen's button hints are, for the controller in use. Beside its **Back** is a
      switch for those hints: with the list here they can be turned **Off**, which leaves the top screen to the lot
@@ -83,8 +84,20 @@ screens and the bottom screen's window and drawing.
 3. The top screen leaves out its own clock, money, cutaway, mode buttons, Sim panels, catalog and action queue
    while the bottom screen shows them. Its touch buttons for placing objects and using build tools (rotate, the
    tool buttons) hide while the controller is in use, and come back when you touch the top screen.
-   Pie menus, dialogs and the keyboard stay on the top screen.
-4. The Thor's built-in controls work the lot on the top screen, as with any controller (the controller port,
+   Pie menus and the keyboard stay on the top screen.
+4. **Messages and questions.** On a lot, what the game has to say or ask (a message with OK, a question with Yes
+   and No, or Yes, No and Cancel, the ones before quitting and before going back to the neighbourhood among them)
+   shows on the bottom screen, and the lot stays in view. It's the game's own dialog (its stripes, title bar,
+   picture and buttons), a little smaller and as wide as that screen, and three buttons still fit in a row. Tap
+   an answer, or use the controller exactly as before: it's on the dialog's buttons at once, A presses and B is No
+   or Cancel, with the outline drawn on the bottom screen. Nothing else on the bottom screen can be tapped until
+   it's answered. Meanwhile a small marker at the top of the top screen (the dialogs' title bar, with the
+   dialog's title) says there's something to read or answer on the other screen; the lot takes no input until
+   then, as with any dialog, and a question that stops the game's clock still does. If the second screen goes away
+   while one waits (turned off, or unplugged), the dialog moves to the top screen as it is. These stay on the top
+   screen: a message too long for the bottom screen, anything typed into (a name), the settings, the phone
+   book, clothes and pets, and the map for going out; and everything outside a lot.
+5. The Thor's built-in controls work the lot on the top screen, as with any controller (the controller port,
    `engine/controller-support`, is merged in; its controls are listed in `UILotControlPadHelper`). What they
    change shows on the bottom screen too: the mode (Select), the speed (D-pad left/right), the walls (L3) and the
    Sim (LB/RB). Holding Select opens the mode menu on the top screen. In buy and build mode the controller uses the
@@ -101,11 +114,11 @@ screens and the bottom screen's window and drawing.
    is on the bottom screen throughout: the D-pad moves, A presses, and B goes back from the list of buttons, then
    to live mode (the sticks still move the camera). Touching the bottom screen doesn't take the controls away
    from the game: its window can't take the focus.
-5. In the neighbourhood, the top screen shows just the map, and the bottom screen its name and buttons: **Create a
+6. In the neighbourhood, the top screen shows just the map, and the bottom screen its name and buttons: **Create a
    family**, **Options**, **Back to the neighborhood** and the other neighbourhoods (Downtown, Vacation Island,
    Studio Town, Magic Town). Pick a house on the map and its panel opens on the bottom screen (Enter Lot or Move
    In, and More for evicting), with the house in the middle of the map.
-6. In Create a Family, the top screen shows just the lot and the Sims, and the bottom screen each step's panel,
+7. In Create a Family, the top screen shows just the lot and the Sims, and the bottom screen each step's panel,
    with **Back** and **Accept** (**Move in**, **Done**) under it:
    - choosing a family: the families (tap one to pick it), with **New family** and **Delete** beside them;
    - a new family: its last name along the top and its Sims along the bottom (+ adds one; tap one to edit or
@@ -114,11 +127,11 @@ screens and the bottom screen's window and drawing.
      on the top screen, in the 3D view.
    They slide in and out on the bottom screen as they do on the top one. Tap a name or the bio, on either screen,
    and a keyboard comes up on the bottom screen to type it (on Android there was no keyboard for touch before).
-7. With the controller, the two screens are one: down from the top screen's lowest house, or from the Sims, carries
+8. With the controller, the two screens are one: down from the top screen's lowest house, or from the Sims, carries
    on to the bottom screen's buttons and panels, and up comes back, with the focus outlined on whichever screen it
    is on. A text box on the bottom screen brings up its keyboard for the pad too (A types, B deletes, Y space,
    X shift, Start done); one on the top screen uses the top screen's pad keyboard, as before.
-8. Away from a lot, the neighbourhood and Create a Family, the bottom screen shows Simitone's logo.
+9. Away from a lot, the neighbourhood and Create a Family, the bottom screen shows Simitone's logo.
 
 Behind all of these is Simitone's loading background, dimmed, so the two screens look like one game.
 
@@ -234,6 +247,15 @@ That shows the drawing and layout, but simulated displays don't take touches. To
     keyboard or the top screen's touch buttons hold for the tool. For that, FreeSO's `UIFloorPainter` makes its
     room fill for where the cursor is now (it used to keep the room Shift first went down on), and says whether
     its floor can fill a room at all (`FillsRooms`: not water or pools).
+  - `DualMessages.Show` is where a lot's messages and questions go (the simulation's, from `UILotControl`, and the
+    quit and save questions, from `TS1GameScreen`). With a second screen showing a lot's controls it builds the
+    game's own `UIMobileAlert` for that screen (`UIMobileDialog.HostSize`: the alert laid out for a size other than
+    the game screen's) and adds it to `UIDualMessages`, the layer over the second screen's content, at 0.8 of its
+    size. `UIDualMessageMarker` is the top screen's side: a modal dialog that draws only the marker, so everything
+    that holds for a dialog still does, and whose pad targets are the alert's buttons (`IPadScopeRoots`), so the
+    dialog navigator works them and the outline is drawn on the second screen. An alert that doesn't fit, or has a
+    text box, is shown on the game's screen as before; one whose second screen goes is moved there
+    (`UIMobileDialog.Rehost`).
   - `UIDualKeyboard` is the bottom screen's keyboard (catalog search, names): the pad keyboard's layout without the
     number row, for touch and the pad.
   - The pad moves between the screens through two hooks in FreeSO's `UIFocusNavigator` (`ToNavSpace` and
@@ -263,4 +285,5 @@ the first context's texture and framebuffer bindings are as they were.
 
 - Swapping the screens and TV mode haven't been tried on a device yet (see above).
 - With the screens swapped on the Thor, the controller still counts the controls as below the game.
-- Pie menus, dialogs and the top screen's keyboard stay with the game's screen.
+- Pie menus, the larger dialogs (settings, the phone book, clothes, typing a name) and the top screen's keyboard
+  stay with the game's screen. Away from a lot (the neighbourhood, Create a Family), every dialog still does.

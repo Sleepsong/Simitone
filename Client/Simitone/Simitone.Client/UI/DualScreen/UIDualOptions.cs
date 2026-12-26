@@ -23,7 +23,8 @@ namespace Simitone.Client.UI.DualScreen
     /// Options mode on the second screen: one panel, left of the floor and walls, under a title bar.
     /// - Options' buttons, the main panel's own (<see cref="UIMainPanel.OptionFuncs"/>: save, the neighbourhood,
     ///   quit, settings) and Free Will, each a ring with its name under it. What they open (the settings, the
-    ///   question before leaving) opens on the main screen, as every dialog does. Save shows that it has.
+    ///   question before leaving) is the game's own: the settings on the main screen, the question here, as the
+    ///   lot's are (DualMessages). Save shows that it has.
     /// - Under them, Controls: the controller's buttons, a mode at a time (any mode, live, buy and build), in the
     ///   look of the hints the main screen shows for the pad, and a switch for those hints. With the list here
     ///   they can be turned off, to leave the lot's screen clear (GlobalSettings.DualScreenHints).

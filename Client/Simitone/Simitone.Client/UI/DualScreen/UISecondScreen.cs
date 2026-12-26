@@ -20,7 +20,8 @@ namespace Simitone.Client.UI.DualScreen
     /// platform too. On a lot it shows the lot's controls (<see cref="UIDualDeck"/>); in the neighbourhood, its
     /// buttons and the house panel (<see cref="UIDualNeighbourhood"/>); in Create a Family, the Sim's panel and the
     /// screen's buttons (<see cref="UIDualCAS"/>); elsewhere, the logo. Behind all of them, Simitone's loading
-    /// background, dimmed (<see cref="UIDualBackground"/>).
+    /// background, dimmed (<see cref="UIDualBackground"/>); over them, the game's messages and questions
+    /// (<see cref="UIDualMessages"/>).
     /// </summary>
     public class UISecondScreen : UIExternalContainer
     {
@@ -46,6 +47,8 @@ namespace Simitone.Client.UI.DualScreen
         private UIElement Content;
         private object ContentFor;
         private UIDualBackground Background;
+        /// <summary>The game's messages and questions shown here (see <see cref="DualMessages"/>): over the content, whatever it is.</summary>
+        public UIDualMessages Messages { get; private set; }
         private readonly PadOutlineLayer Outline = new PadOutlineLayer();
 
         public UISecondScreen(int pixelWidth, int pixelHeight) : base(1, 1)
@@ -189,6 +192,8 @@ namespace Simitone.Client.UI.DualScreen
             else if (want is TS1CASScreen cas) Content = new UIDualCAS(cas, LogicalWidth, LogicalHeight);
             else Content = new UIDualDeck(game, LogicalWidth, LogicalHeight);
             Add(Content);
+            if (Messages == null) Messages = new UIDualMessages(LogicalWidth, LogicalHeight);
+            Add(Messages); //(over the content, and kept when it changes: an alert goes when it's answered)
             Add(Outline); //(on top)
             Invalidated = true;
         }

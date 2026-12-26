@@ -36,6 +36,16 @@ namespace Simitone.Client.UI.Controls
 
         protected bool Closing;
 
+        /// <summary>
+        /// Set for a dialog that isn't one of the game screen's dialogs but is laid out for somewhere else and added
+        /// there: the size of that place, in the dialog's own units (the second screen's: see UIDualMessages).
+        /// It's as wide as that, centred in its height, and leaves its parent when it closes.
+        /// </summary>
+        public Point? HostSize { get; private set; }
+
+        /// <summary>The dialog has gone: it closed (and finished sliding away), or was taken away.</summary>
+        public bool Gone { get; private set; }
+
         private float _i;
         public float InterpolatedAnimation
         {
@@ -55,7 +65,7 @@ namespace Simitone.Client.UI.Controls
                 TitleLabel.CaptionStyle.Color = UIStyle.Current.DialogTitle * t2;
                 TitleBg.SetSize(Width, 70 * t2);
                 _i = value;
-                if (value == 0f && Closing) UIScreen.RemoveDialog(this);
+                if (value == 0f && Closing) Remove();
             }
 
             get
@@ -64,10 +74,15 @@ namespace Simitone.Client.UI.Controls
             }
         }
 
-        public UIMobileDialog() : base()
+        public UIMobileDialog() : this(null)
         {
-            Width = GameFacade.Screens.CurrentUIScreen.ScreenWidth;
-            ScrHeight = GameFacade.Screens.CurrentUIScreen.ScreenHeight;
+        }
+
+        public UIMobileDialog(Point? hostSize) : base()
+        {
+            HostSize = hostSize;
+            Width = hostSize?.X ?? GameFacade.Screens.CurrentUIScreen.ScreenWidth;
+            ScrHeight = hostSize?.Y ?? GameFacade.Screens.CurrentUIScreen.ScreenHeight;
 
             BackStripe = new UIDiagonalStripe(new Point(), UIDiagonalStripeSide.LEFT, new Color(0, 70, 140) * 0.33f);
             Add(BackStripe);
@@ -94,9 +109,32 @@ namespace Simitone.Client.UI.Controls
         {
             base.GameResized();
             TitleBg.SetSize(Width, 70);
-            Width = GameFacade.Screens.CurrentUIScreen.ScreenWidth;
-            ScrHeight = GameFacade.Screens.CurrentUIScreen.ScreenHeight;
+            if (HostSize == null)
+            {
+                Width = GameFacade.Screens.CurrentUIScreen.ScreenWidth;
+                ScrHeight = GameFacade.Screens.CurrentUIScreen.ScreenHeight;
+            }
             InterpolatedAnimation = InterpolatedAnimation;
+        }
+
+        /// <summary>
+        /// Lays the dialog out for somewhere else (see <see cref="HostSize"/>), or, with null, for the game's screen
+        /// again: for one that has to move there, as it is, when the place it was shown goes away.
+        /// </summary>
+        public virtual void Rehost(Point? hostSize)
+        {
+            HostSize = hostSize;
+            Width = hostSize?.X ?? GameFacade.Screens.CurrentUIScreen.ScreenWidth;
+            ScrHeight = hostSize?.Y ?? GameFacade.Screens.CurrentUIScreen.ScreenHeight;
+            InterpolatedAnimation = InterpolatedAnimation;
+        }
+
+        /// <summary>Takes the dialog away at once, wherever it's shown. (<see cref="Close"/> slides it out first.)</summary>
+        public void Remove()
+        {
+            Gone = true;
+            if (HostSize != null) Parent?.Remove(this);
+            else UIScreen.RemoveDialog(this);
         }
 
         public void Close()

@@ -1314,7 +1314,8 @@ namespace Simitone.Client.UI.Screens
                 if (CloseAlert == null)
                 {
                     var canSave = vm != null;
-                    CloseAlert = new UIMobileAlert(new FSO.Client.UI.Controls.UIAlertOptions
+                    //(on a lot with two screens, on the second one, as the lot's own questions are: see DualMessages)
+                    CloseAlert = DualScreen.DualMessages.Show(new FSO.Client.UI.Controls.UIAlertOptions
                     {
                         Title = GameFacade.Strings.GetString("153", "1"), //quit?
                         Message = GameFacade.Strings.GetString("153", canSave?"6":"2"), //are you sure (2), save before quitting (3)
@@ -1331,7 +1332,6 @@ namespace Simitone.Client.UI.Screens
                             (b) => { CloseAlert.Close(); CloseAlert = null; }
                             )
                     });
-                    GlobalShowDialog(CloseAlert, true);
                 }
             });
             return false;
@@ -1341,7 +1341,7 @@ namespace Simitone.Client.UI.Screens
         {
             if (CloseAlert == null)
             {
-                CloseAlert = new UIMobileAlert(new FSO.Client.UI.Controls.UIAlertOptions
+                CloseAlert = DualScreen.DualMessages.Show(new FSO.Client.UI.Controls.UIAlertOptions
                 {
                     Title = GameFacade.Strings.GetString("153", "3"), //save
                     Message = GameFacade.Strings.GetString("153", "4"), //Do you want to save the game?
@@ -1352,7 +1352,6 @@ namespace Simitone.Client.UI.Screens
                         (b) => { CloseAlert.Close(); CloseAlert = null; }
                         )
                 });
-                GlobalShowDialog(CloseAlert, true);
             }
         }
 
