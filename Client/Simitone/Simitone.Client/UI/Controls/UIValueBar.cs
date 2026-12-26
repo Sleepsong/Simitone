@@ -38,11 +38,23 @@ namespace Simitone.Client.UI.Controls
             }
         }
 
+        /// <summary>The colour of a bar's filled part at a value from 0 to 1: greener the fuller it is.</summary>
+        public static Color FillColor(float p)
+        {
+            return new Color((byte)(57 * (1 - p)), (byte)(213 * p + 97 * (1 - p)), (byte)(49 * p + 90 * (1 - p)));
+        }
+
+        /// <summary>The colour of the rest of a bar at a value from 0 to 1: redder the emptier it is.</summary>
+        public static Color BackColor(float p)
+        {
+            return new Color((byte)(57 * p + 214 * (1 - p)), (byte)(97 * p), (byte)(90 * p));
+        }
+
         public override void Draw(UISpriteBatch batch)
         {
             var p = Value;
-            Color barcol = new Color((byte)(57 * (1 - p)), (byte)(213 * p + 97 * (1 - p)), (byte)(49 * p + 90 * (1 - p)));
-            Color bgcol = new Color((byte)(57 * p + 214 * (1 - p)), (byte)(97 * p), (byte)(90 * p));
+            Color barcol = FillColor(p);
+            Color bgcol = BackColor(p);
 
             DrawSlice(batch, Width, bgcol, 0);
 

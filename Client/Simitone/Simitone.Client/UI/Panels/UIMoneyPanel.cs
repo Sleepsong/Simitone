@@ -19,6 +19,13 @@ namespace Simitone.Client.UI.Panels
     public class UIMoneyPanel : UIContainer
     {
         public int LastMoney = 0;
+        /// <summary>
+        /// Where a change in the money shows, and where it drifts to as it fades: up from the panel by default. (At the
+        /// top of the second screen there's nothing above to drift into, so there it shows beside the money.)
+        /// </summary>
+        public Vector2 ChangeFrom = new Vector2(0, -20);
+        public Vector2 ChangeTo = new Vector2(0, -50);
+        public FSO.Client.UI.Framework.TextAlignment ChangeAlignment = FSO.Client.UI.Framework.TextAlignment.Right | FSO.Client.UI.Framework.TextAlignment.Middle;
         private TS1GameScreen Game;
         private UILabel MoneyLabel;
         private Texture2D Bg;
@@ -44,17 +51,17 @@ namespace Simitone.Client.UI.Panels
         public void DisplayChange(int change)
         {
             var newLabel = new UILabel();
-            newLabel.Y = -20f;
+            newLabel.Position = ChangeFrom;
             newLabel.CaptionStyle = MoneyLabel.CaptionStyle.Clone();
             newLabel.CaptionStyle.Size = 15;
             newLabel.CaptionStyle.Color = (change > 0) ? UIStyle.Current.PosMoney : UIStyle.Current.NegMoney;
-            newLabel.Alignment = FSO.Client.UI.Framework.TextAlignment.Right | FSO.Client.UI.Framework.TextAlignment.Middle;
+            newLabel.Alignment = ChangeAlignment;
             newLabel.Size = new Microsoft.Xna.Framework.Vector2(128, 24);
 
             newLabel.Caption = ((change > 0) ? "+" : "-") + "§" + Math.Abs(change);
             Add(newLabel);
 
-            GameFacade.Screens.Tween.To(newLabel, 1.5f, new Dictionary<string, float>() { { "Y", -50 }, { "Opacity", 0 } });
+            GameFacade.Screens.Tween.To(newLabel, 1.5f, new Dictionary<string, float>() { { "X", ChangeTo.X }, { "Y", ChangeTo.Y }, { "Opacity", 0 } });
             GameThread.SetTimeout(() => { Remove(newLabel); }, 1500);
         }
 

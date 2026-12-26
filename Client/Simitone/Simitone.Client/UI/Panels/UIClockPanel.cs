@@ -50,6 +50,8 @@ namespace Simitone.Client.UI.Panels
         public bool Expand;
         public VM VM;
         public bool Hidden;
+        /// <summary>The speed buttons stay out, and a tap on one picks it at once: see <see cref="Pin"/>.</summary>
+        public bool Pinned { get; private set; }
 
         private bool SpeedFlashing;
 
@@ -111,6 +113,31 @@ namespace Simitone.Client.UI.Panels
             }
 
             TweenHook = 0;
+        }
+
+        /// <summary>
+        /// Keeps the four speed buttons out for good, <paramref name="pitch"/> apart, each with a touch area that wide
+        /// and <paramref name="touchHeight"/> high. One tap then picks a speed, and nothing opens, closes or moves:
+        /// the second screen's clock, where there's room for it (the main screen's opens over the lot when tapped).
+        /// </summary>
+        public void Pin(int pitch, int touchHeight)
+        {
+            Pinned = true;
+            Expand = true;
+            var width = 151 + 3 * pitch + 37 + 8;
+            Size = new Vector2(width, 50);
+            OuterBg.X = 0;
+            OuterBg.Width = width;
+            InnerBg.X = 10;
+            TimeLabel.X = 10;
+            TimeLabelShadow.X = 12;
+            for (int i = 0; i < 4; i++)
+            {
+                Btns[i].X = 151 + pitch * i;
+                //(from the 5 by 15 they have for the main screen)
+                Btns[i].InflateHitbox((pitch - 37 + 1) / 2 - 5, (touchHeight - 40 + 1) / 2 - 15);
+            }
+            TweenHook = 1;
         }
 
         public string LastClock = "";
@@ -216,7 +243,7 @@ namespace Simitone.Client.UI.Panels
                 case 3: VM.SpeedMultiplier = 10; break;
             }
 
-            if (Expand) SetExpanded(false);
+            if (Expand && !Pinned) SetExpanded(false);
         }
 
         public void HandleMouseEvent(UIMouseEventType type, UpdateState state)
@@ -244,7 +271,7 @@ namespace Simitone.Client.UI.Panels
 
         public void SetExpanded(bool expand)
         {
-            if (Hidden) return;
+            if (Hidden || Pinned) return;
             var time = 0.3f;
             GameFacade.Screens.Tween.To(OuterBg, time, new Dictionary<string, float>() { { "X", (expand) ? 0f : 138f }, { "Width", (expand) ? 334f : 196f } }, TweenQuad.EaseOut);
             GameFacade.Screens.Tween.To(InnerBg, time, new Dictionary<string, float>() { { "X", (expand) ? 10f : 148f } }, TweenQuad.EaseOut);

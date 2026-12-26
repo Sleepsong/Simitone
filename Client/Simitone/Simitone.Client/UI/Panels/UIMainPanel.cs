@@ -81,7 +81,7 @@ namespace Simitone.Client.UI.Panels
         };
         public int LastFloor = -1;
 
-        private List<UICategory> LiveCategories = new List<UICategory>()
+        public List<UICategory> LiveCategories = new List<UICategory>()
         {
             new UICategory() { ID = 0, IconName = "live_motives.png", Name = "Needs" },
             new UICategory() { ID = 1, IconName = "live_job.png", Name = "Job" },

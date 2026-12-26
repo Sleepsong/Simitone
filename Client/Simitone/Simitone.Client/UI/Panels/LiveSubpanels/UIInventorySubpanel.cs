@@ -36,7 +36,15 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
             2, 6, 7, 8
         };
 
-        public UIInventorySubpanel(TS1GameScreen game) : base(game)
+        /// <summary>An item's cell in the grid, on a panel with an <see cref="UISubpanel.Area"/>.</summary>
+        private Point Cell;
+
+        public UIInventorySubpanel(TS1GameScreen game) : this(game, null)
+        {
+        }
+
+        /// <param name="area">The area to lay out for, off the main screen's strip (see <see cref="UISubpanel.Area"/>).</param>
+        public UIInventorySubpanel(TS1GameScreen game, Point? area) : base(game, area)
         {
             var ui = Content.Get().CustomUI;
             ScrollView = new UITouchScroll(() => { return Items?.Count ?? 0; }, DisplayProvider);
@@ -58,6 +66,19 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
             OtherButton.OnButtonClick += (b) => { ChangeCat(-1); };
             Add(OtherButton);
 
+            if (Area != null)
+            {
+                // the second screen's page: the buttons in a block on the left, each with room to tap, and the
+                // items in a grid (several rows, a picture with the name and count beside it) instead of one row
+                var buttons = new[] { MagicButton, IngButton, OtherButton };
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    buttons[i].Position = FilterPosition(i);
+                    buttons[i].InflateHitbox(5, 5);
+                }
+                Cell = ArrangeGrid(ScrollView, 118, 62);
+            }
+
             ChangeCat(-1);
         }
 
@@ -71,7 +92,7 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
 
         public UITSContainer DisplayProvider(int index)
         {
-            return new UIInventoryDisplay(Items[index]);
+            return new UIInventoryDisplay(Items[index], (Area != null) ? Cell : (Point?)null);
         }
 
         public override void Update(UpdateState state)
@@ -122,7 +143,18 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
         private UILabel CountLabel;
         private Texture2D ItemBg;
         private Texture2D Item;
-        public UIInventoryDisplay(InventoryItem item) : base()
+        /// <summary>Where the picture's 50 unit background goes (the picture is centred on it).</summary>
+        private Vector2 IconAt = new Vector2(20, 40);
+
+        public UIInventoryDisplay(InventoryItem item) : this(item, null)
+        {
+        }
+
+        /// <param name="cell">
+        /// Null for the main screen's strip (90 by 128: the name, the picture under it, then the count). Otherwise
+        /// the size of a wide cell in the second screen's grid: the picture on the left, the name and count beside it.
+        /// </param>
+        public UIInventoryDisplay(InventoryItem item, Point? cell) : base()
         {
             NameLabel = new UILabel();
             NameLabel.CaptionStyle = NameLabel.CaptionStyle.Clone();
@@ -142,6 +174,22 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
             CountLabel.Alignment = TextAlignment.Middle | TextAlignment.Center;
             Add(CountLabel);
 
+            if (cell != null)
+            {
+                var size = cell.Value;
+                var textLeft = 58;
+                var textWidth = Math.Max(30, size.X - textLeft - 6);
+                var top = Math.Max(0, (size.Y - 50) / 2);
+                IconAt = new Vector2(4, (size.Y - 50) / 2);
+                NameLabel.MaxLines = 2;
+                NameLabel.Alignment = TextAlignment.Left | TextAlignment.Middle;
+                NameLabel.Position = new Vector2(textLeft, top);
+                NameLabel.Size = new Vector2(textWidth, 28);
+                CountLabel.Alignment = TextAlignment.Left | TextAlignment.Middle;
+                CountLabel.Position = new Vector2(textLeft, top + 28);
+                CountLabel.Size = new Vector2(textWidth, 22);
+            }
+
             ItemBg = Content.Get().CustomUI.Get("inv_item.png").Get(GameFacade.GraphicsDevice);
 
             var obj = Content.Get().WorldObjects.Get(item.GUID);
@@ -155,11 +203,11 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
 
         public override void Draw(UISpriteBatch batch)
         {
-            DrawLocalTexture(batch, ItemBg, null, new Vector2(20, 40), Vector2.One, new Color(104, 164, 184, 255));
+            DrawLocalTexture(batch, ItemBg, null, IconAt, Vector2.One, new Color(104, 164, 184, 255));
 
             if (Item != null)
             {
-                DrawLocalTexture(batch, Item, new Rectangle(0, 0, Item.Width / 2, Item.Height), new Vector2(45 + 42 / -2, 65 + 42 / -2), new Vector2(42f / Item.Height, 42f / Item.Height));
+                DrawLocalTexture(batch, Item, new Rectangle(0, 0, Item.Width / 2, Item.Height), IconAt + new Vector2(25 + 42 / -2, 25 + 42 / -2), new Vector2(42f / Item.Height, 42f / Item.Height));
             }
 
             base.Draw(batch);

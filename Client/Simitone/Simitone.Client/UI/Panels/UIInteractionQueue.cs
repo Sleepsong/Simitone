@@ -35,11 +35,56 @@ namespace Simitone.Client.UI.Panels
         public VM vm;
         public Vector2 PieMenuClickPos = new Vector2(-1, -1);
 
+        /// <summary>Where the running action sits, and the first one waiting behind it: the main screen's by default.</summary>
+        public Vector2 ActivePosition = new Vector2(73, 73);
+        public Vector2 WaitingPosition = new Vector2(37 + 68 + 60, 41.5f);
+        /// <summary>The space between the actions waiting; less when <see cref="MaxWidth"/> can't hold them all at that.</summary>
+        public float WaitingPitch = 60;
+        /// <summary>The side of a waiting action's touch area (its own circle by default).</summary>
+        public int WaitingTouch = 46;
+        /// <summary>How far right the waiting actions may reach (0: no limit): past it, they move closer together.</summary>
+        public float MaxWidth;
+        private float Pitch = 60;
+
         public UIInteractionQueue(VMEntity QueueOwner, VM vm)
         {
             this.vm = vm;
             this.QueueOwner = QueueOwner;
             QueueItems = new List<UIIQTrackEntry>();
+        }
+
+        /// <summary>Where the action at a place in the queue goes (0: the running one).</summary>
+        public Vector2 PositionOf(int position)
+        {
+            if (position <= 0) return ActivePosition;
+            return WaitingPosition + new Vector2((position - 1) * Pitch, 0);
+        }
+
+        /// <summary>
+        /// With a <see cref="MaxWidth"/>: the waiting actions keep <see cref="WaitingPitch"/> while they fit, and close
+        /// up (touch areas with them) when there are more than that.
+        /// </summary>
+        private void FitWaiting()
+        {
+            var waiting = 0;
+            foreach (var item in QueueItems) waiting = Math.Max(waiting, item.QueuePosition);
+            var pitch = WaitingPitch;
+            if (MaxWidth > 0 && waiting > 0)
+            {
+                var room = MaxWidth - (WaitingPosition.X - WaitingPitch / 2);
+                pitch = Math.Max(8, Math.Min(WaitingPitch, room / waiting));
+            }
+            var touch = (int)Math.Min(WaitingTouch, pitch);
+            foreach (var item in QueueItems)
+            {
+                if (item.UI.WaitingTouch != touch) item.UI.WaitingTouch = touch;
+            }
+            if (pitch == Pitch) return;
+            Pitch = pitch;
+            foreach (var item in QueueItems)
+            {
+                if (item.QueuePosition > 0 && !item.UI.Dead) item.TweenToPosition(item.QueuePosition);
+            }
         }
 
         public short GetElemPriority(VMQueuedAction elem, int i)
@@ -152,8 +197,10 @@ namespace Simitone.Client.UI.Panels
                             SourcePos = (PieMenuClickPos.X < 0) ? (new Vector2(30 + position * 50, 30)) : PieMenuClickPos,
                             TweenProgress = 0,
                             UI = new UIInteraction(i == 0),
-                            Active = (i == 0)
+                            Active = (i == 0),
+                            Queue = this
                         };
+                        itemui.UI.WaitingTouch = WaitingTouch;
                         itemui.UI.Position = itemui.SourcePos;
                         itemui.UI.OnMouseEvent += new FSO.Client.UI.Controls.ButtonClickDelegate(InteractionClicked);
                         itemui.UI.OnInteractionResult += InteractionResult;
@@ -173,6 +220,7 @@ namespace Simitone.Client.UI.Panels
                 if (elem.Mode == VMQueueMode.ParentIdle) skipParentIdle = true;
             }
 
+            FitWaiting();
         }
 
         public bool HasPadFocus => PadFocused != null;
@@ -301,11 +349,14 @@ namespace Simitone.Client.UI.Panels
         public Vector2 TargetPos;
         public Vector2 SourcePos;
         public double MotionPerFrame = 1.0 / 25.0; //default to finishing in 25 frames
+        /// <summary>The queue this is in, which says where each place is.</summary>
+        public UIInteractionQueue Queue;
 
         public void TweenToPosition(int pos)
         {
             Vector2 realPos;
-            if (pos == 0) realPos = new Vector2(73, 73);
+            if (Queue != null) realPos = Queue.PositionOf(pos);
+            else if (pos == 0) realPos = new Vector2(73, 73);
             else realPos = new Vector2(37 + 68 + pos*60, 41.5f);
 
             GameFacade.Screens.Tween.To(UI, 0.5f, new Dictionary<string, float>() { { "X", realPos.X }, { "Y", realPos.Y } }, TweenQuad.EaseOut);

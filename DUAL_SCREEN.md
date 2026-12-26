@@ -25,15 +25,23 @@ screens and the bottom screen's window and drawing.
 1. Open Simitone on the **top** screen. In AYN's launcher you can long-press Simitone and set *Screen Launch* to
    *Top Screen*. Simitone only uses a second screen that's no bigger than the one it's on (unless the screens are
    swapped: see **Swap screens and TV mode** below).
-2. On a lot, the bottom screen shows:
-   - along the top: the money, the floor (down, its name, up), the cutaway button and the clock. Tap the clock for
-     the speed buttons. Each tap of the cutaway button goes to the next wall view: cut away, walls up, roof, walls
-     down. Choosing a floor (here, or with the D-pad) stops the camera following the Sim, so it stays on that floor;
-     R3 follows them again. In direct control the view still moves to the Sim's floor when they take the stairs.
-   - in live mode: the family (tap a Sim to control them; the one you control is outlined), then the controlled
-     Sim's pages: **Needs** (two columns, as in the original game), **Job**, **Personality**, **Relationships** and
-     **Inventory**. Tap a page's name to show it, or turn the pages with the controller's LT and RT. Under them, the
-     Sim's actions: the running one large, then the queued ones. Tap one to cancel it.
+2. On a lot, the bottom screen shows the same frame in every mode, and nothing in it moves, opens or closes:
+   - along the top: the money, and the clock with its four speed buttons (1, 2, 3, pause) always out. One tap picks
+     a speed.
+   - down the right: the floor (up, its name, down), then the four wall views, each a button of its own, the one in
+     use lit: walls down, cut away, walls up, roof. Choosing a floor (here, or with the D-pad) stops the camera
+     following the Sim, so it stays on that floor; R3 follows them again. In direct control the view still moves to
+     the Sim's floor when they take the stairs.
+   - in live mode, down the left: the controlled Sim's pages, by the icons the main panel uses for them: **Needs**
+     (two columns, as in the original game), **Job**, **Personality**, **Relationships** and **Inventory**. Tap one
+     to show it, or turn the pages with the controller's LT and RT. The pages are laid out for this screen: the
+     job's skills and the personality in a grid, and relationships and the inventory as a grid of three rows beside
+     their filter buttons, scrolling sideways.
+   - in live mode, in the middle: the family, then the page under a title bar saying whose it is, then the Sim's
+     actions (the running one large, then the queued ones; tap one to cancel it). Tap a Sim to control them; the one
+     you control is ringed. Under each portrait an arc shows that Sim's mood, filled and coloured as the needs' bars
+     are, and an orange **!** at its corner shows when one of their needs (other than Room) is at -70 or lower, so
+     the whole household can be read without switching Sims.
    - in buy and build mode: the catalog. Its categories run along the top (buy: seating, surfaces, appliances and
      so on; build: walls, floors and roofs; outdoors; doors, windows and more), the open one lit. Under them, the
      category's kinds of item, then its items, in two rows: drag them sideways to scroll. Tap an item to buy it
@@ -45,7 +53,8 @@ screens and the bottom screen's window and drawing.
      the spot where the item goes.
 
      **Search**: the magnifier after the categories searches every item for the mode, as you type. The search box
-     takes the categories' place, and a keyboard takes the place of the item info and the mode buttons: tap the
+     takes the categories' place, and a keyboard takes the place of the item info, the mode buttons and the wall
+     views (the screen's whole width, so its keys are as wide as they can be): tap the
      keys, or use the controller as on the top screen's keyboard (D-pad to move, A to type, B to delete, Y space, X
      shift, Start or Done to put it away). Each result says which category it's from. Picking one puts the keyboard
      away so you can place it; tap the search box to type again, its x to clear it, and **Close** (or a category)
@@ -68,12 +77,11 @@ screens and the bottom screen's window and drawing.
    lot; RT opens the next category; Y searches (B ends the search). The highlighted item's name and price show
    under the items. In live mode LT and RT turn the bottom screen's pages (needs, job, personality, relationships,
    inventory), and **Y** moves the controller to the bottom screen's controls, starting on the Sim's actions (or
-   the page's name, with none queued). There the D-pad moves between everything on the bottom screen (the floor,
-   cutaway and clock buttons, the family, the pages' names, what's on the page, the actions and the mode buttons),
-   outlined, and A presses it: on the actions, left and right move along them and A cancels one; on the clock, A
-   opens the speeds and picks one. LT and RT still turn the pages and LB and RB still switch Sims. B (or Y) goes
-   back to the lot (on the clock's speeds, B closes them first). Touching the bottom screen doesn't take the
-   controls away from the game: its window can't take the focus.
+   the page's button, with none queued). There the D-pad moves between everything on the bottom screen (the speed,
+   floor and wall buttons, the family, the pages' buttons, what's on the page, the actions and the mode buttons),
+   outlined, and A presses it: on the actions, left and right move along them and A cancels one. LT and RT still
+   turn the pages and LB and RB still switch Sims. B (or Y) goes back to the lot. Touching the bottom screen
+   doesn't take the controls away from the game: its window can't take the focus.
 5. In the neighbourhood, the top screen shows just the map, and the bottom screen its name and buttons: **Create a
    family**, **Options**, **Back to the neighborhood** and the other neighbourhoods (Downtown, Vacation Island,
    Studio Town, Magic Town). Pick a house on the map and its panel opens on the bottom screen (Enter Lot or Move
@@ -91,7 +99,26 @@ screens and the bottom screen's window and drawing.
    on to the bottom screen's buttons and panels, and up comes back, with the focus outlined on whichever screen it
    is on. A text box on the bottom screen brings up its keyboard for the pad too (A types, B deletes, Y space,
    X shift, Start done); one on the top screen uses the top screen's pad keyboard, as before.
-8. Away from a lot, the neighbourhood and Create a Family, the bottom screen shows the title.
+8. Away from a lot, the neighbourhood and Create a Family, the bottom screen shows Simitone's logo.
+
+Behind all of these is Simitone's loading background, dimmed, so the two screens look like one game.
+
+### Sizes
+
+Everything tapped is at least 60 UI units on each side: 7 mm on the Thor's bottom screen (1240 x 1080 at 3.92 inches is
+0.117 mm to the unit), and more on any larger screen. Where a picture is smaller than that (the speed buttons, the
+wall views, the pages' icons, a queued action), its touch area is 60 all the same. `DualLayout` holds every position
+and touch area, and `LiveTouchAreas` lists them so they can be checked at any screen size for overlaps and for
+anything too small or off the screen. Two things fall short:
+
+- the search keyboard's keys are 64 wide but 49 high on the Thor (5.7 mm): the two rows of results above it leave it
+  that much;
+- with more than six actions waiting behind the running one, the waiting ones close up to fit the row.
+
+Text on the controls' screen that points at the game's screen says "the other screen", not "the top screen": with
+the screens swapped or the game on a TV it isn't the top one, and the game can't tell which it is. The second
+screen's own words are in one file, `DualText`; the needs' names come from the game's string tables, and the pages',
+categories' and floors' names from the main panel's lists, as the main screen has them.
 
 **Options > Second Screen** (Graphics tab, only on devices with a second screen) turns it off and back on without
 a restart. Off, the bottom screen goes back to whatever was there, and the controls return to the top screen.
@@ -162,8 +189,16 @@ That shows the drawing and layout, but simulated displays don't take touches. To
   - `UISecondScreen` is everything on the second screen. It's one of FreeSO's `UIExternalContainer`s, so the UI
     layer updates it with its own input and draws it into its own texture. It redraws at up to 30 frames a second,
     and at once on a touch.
-  - `UIDualDeck` is the lot's controls. It reuses Simitone's own controls: the clock, money, Sim buttons, needs bars
-    and mode icons. The UI scale is the phones': the short side is about 560 UI pixels, 1.93 on the Thor.
+  - `UIDualDeck` is the lot's controls. It reuses Simitone's own controls: the clock (`UIClockPanel.Pin` keeps its
+    speed buttons out), money, Sim buttons, needs bars, the main panel's page icons, the cutaway panel's wall
+    pictures and the mode icons. The UI scale is the phones': the short side is about 560 UI pixels, 1.93 on the
+    Thor.
+  - `DualLayout` is where everything on the deck goes, for any screen size: geometry only, with no game state.
+  - The Sim's pages are the main panel's own (`UIJobSubpanel` and the rest). Given an area (`UISubpanel.Area`), each
+    lays itself out for it in place of the main screen's strip; on the main screen they're as before, apart from
+    the skills' and personality's third column, which now closes up on a narrow screen where it was cut off.
+  - `UIDualChrome` is the look: the background (`UIDualBackground`), the panels' bands, the title bar (the dialogs'
+    gradient and title colour) and the logo. `DualText` is the wording.
   - `UISimitoneFrontend` hides the top screen's copies while the second screen is active.
   - `UIDualNeighbourhood` is the neighbourhood's: its buttons press the map's own (`UINeighbourhoodSwitcher`, hidden on
     the top screen), and the house panel (`UIHouseSelectPanel`) is laid out for the bottom screen and opened there.
@@ -171,7 +206,7 @@ That shows the drawing and layout, but simulated displays don't take touches. To
     `UIFamilyCASPanel`, `UISimCASPanel`) from the top screen while it shows, the first two laid out for the bottom
     screen (`SetLayout`) and scaled to fit, and its Back and Accept press the top screen's.
   - In live mode, `UIDualDeck` is a pad scope of its own: `UILotControlPadHelper` runs its navigator while the pad is
-    there (Y), its page names are pad targets, and its action queue is one target that moves along the actions.
+    there (Y), its page buttons are pad targets, and its action queue is one target that moves along the actions.
   - `UIDualKeyboard` is the bottom screen's keyboard (catalog search, names): the pad keyboard's layout without the
     number row, for touch and the pad.
   - The pad moves between the screens through two hooks in FreeSO's `UIFocusNavigator` (`ToNavSpace` and

@@ -64,7 +64,14 @@ namespace Simitone.Client.UI.DualScreen
         private UIBigButton SellButton;
         /// <summary>How far down the catalog may reach (the mode buttons are below).</summary>
         private readonly float Bottom;
+        /// <summary>The whole screen's width: the keyboard has it all (the catalog stops at the floor and walls).</summary>
+        private readonly float ScreenW;
         private const int Rows = 2;
+        /// <summary>The buttons beside the item's name (Back, Put back, Sell, Close): the game's big button at this scale.</summary>
+        private const float ButtonScale = 0.6f;
+        private const int ButtonWidth = 132, ButtonHeight = DualLayout.MinTouch;
+        /// <summary>What the text beside those buttons leaves them.</summary>
+        private float TextWidth => W - 15 - 10 - ButtonWidth - 12;
         private const float BrowseScale = 0.8f; //the items' size, to leave room for the description
         private const int DescLines = 4;
 
@@ -83,52 +90,61 @@ namespace Simitone.Client.UI.DualScreen
         private float ListOpacityBefore = 1f; //the items' opacity before a search (hidden on the subcategory page)
         private object LastSelection; //what was in hand, to notice something new being picked
 
-        /// <param name="top">Where the catalog starts (under the money and clock).</param>
-        /// <param name="bottom">How far down it may reach (the mode buttons are below).</param>
-        /// <param name="screenHeight">The screen's height: the keyboard reaches down over the mode buttons.</param>
-        public UIDualCatalog(TS1GameScreen game, UIMainPanelMode mode, float width, float top, float bottom, float screenHeight)
+        /// <param name="layout">
+        /// The second screen's layout: the catalog has everything between the header and the modes, left of the floor
+        /// and walls (<see cref="DualLayout.Catalog"/>); its keyboard reaches down over the modes.
+        /// </param>
+        public UIDualCatalog(TS1GameScreen game, UIMainPanelMode mode, DualLayout layout)
         {
             Game = game;
             Mode = mode;
-            W = width;
-            Top = top;
-            Bottom = bottom;
-            ScreenH = screenHeight;
+            W = layout.Catalog.Width;
+            Top = layout.MiddleTop;
+            Bottom = layout.MiddleBottom - 4;
+            ScreenH = layout.H;
+            ScreenW = layout.W;
             var panel = game.Frontend.MainPanel;
             var cats = (mode == UIMainPanelMode.BUILD) ? panel.BuildCategories : panel.BuyCategories;
 
-            // categories: one row, spread over the width, with the search button last
+            // a panel behind the picked item's name, description and buttons
+            Add(new UIDualBand(new Rectangle(6, (int)RowsBottom, (int)W - 12, (int)(Bottom - RowsBottom)), 0.8f));
+
+            // categories: one row, spread over the width, with the search button last. Their rings (75 across) are
+            // drawn smaller when there are too many to fit at full size; each has its whole share of the row to be
+            // tapped in.
             var spacing = W / (cats.Count + 1);
-            for (int i = 0; i < cats.Count; i++)
+            var catScale = Math.Max(0.5f, Math.Min(1f, (spacing - 2) / 75f));
+            for (int i = 0; i <= cats.Count; i++)
             {
-                var cat = cats[i];
-                var button = new UICatButton(Content.Get().CustomUI.Get(cat.IconName).Get(GameFacade.GraphicsDevice));
-                button.Position = new Vector2(spacing * (i + 0.5f) - 65 / 2f, Top + 5);
-                button.Tooltip = cat.Name;
-                var id = cat.ID;
-                button.OnButtonClick += (b) => SelectCategory(id);
+                var cat = (i < cats.Count) ? cats[i] : null;
+                var button = new UICatButton((cat != null) ? Content.Get().CustomUI.Get(cat.IconName).Get(GameFacade.GraphicsDevice) : MagnifierIcon());
+                button.ScaleX = button.ScaleY = catScale;
+                button.Position = new Vector2(spacing * (i + 0.5f) - 65 * catScale / 2f, Top + 5 + 5 * catScale);
+                var touchHeight = Math.Max(DualLayout.MinTouch, 75 * catScale);
+                button.InflateHitbox((int)((spacing / catScale - 65) / 2), (int)((touchHeight / catScale - 65) / 2));
                 Add(button);
-                Categories.Add((id, button));
+                if (cat != null)
+                {
+                    button.Tooltip = cat.Name;
+                    var id = cat.ID;
+                    button.OnButtonClick += (b) => SelectCategory(id);
+                    Categories.Add((id, button));
+                }
+                else
+                {
+                    button.Tooltip = DualText.Search;
+                    button.OnButtonClick += (b) => OpenSearch();
+                    SearchButton = button;
+                }
             }
-            SearchButton = new UICatButton(MagnifierIcon());
-            SearchButton.Position = new Vector2(spacing * (cats.Count + 0.5f) - 65 / 2f, Top + 5);
-            SearchButton.Tooltip = "Search";
-            SearchButton.OnButtonClick += (b) => OpenSearch();
-            Add(SearchButton);
 
             // the search box, in the categories' place while searching
-            SearchBar = new SearchBox(this, W - 30 - 120, 44);
+            SearchBar = new SearchBox(this, W - 15 - 10 - ButtonWidth - 12, 48);
             SearchBar.Position = new Vector2(15, Top + 15);
             SearchBar.Visible = false;
             Add(SearchBar);
-            CloseSearchButton = new UIBigButton(false);
-            CloseSearchButton.Caption = "Close";
-            CloseSearchButton.Width = 220;
-            CloseSearchButton.ScaleX = CloseSearchButton.ScaleY = 0.5f; //(110 x 50)
-            CloseSearchButton.Position = new Vector2(W - 125, Top + 12);
+            CloseSearchButton = SmallButton(DualText.Close, new Vector2(W - 12 - ButtonWidth, Top + 9));
             CloseSearchButton.OnButtonClick += (b) => ExitSearch();
-            CloseSearchButton.Visible = false;
-            Add(CloseSearchButton);
 
             ItemLabel = new UILabel();
             ItemLabel.CaptionStyle = ItemLabel.CaptionStyle.Clone();
@@ -136,7 +152,7 @@ namespace Simitone.Client.UI.DualScreen
             ItemLabel.CaptionStyle.Color = UIStyle.Current.Text;
             ItemLabel.Alignment = TextAlignment.Left | TextAlignment.Middle;
             ItemLabel.Position = new Vector2(15, RowsBottom + 2);
-            ItemLabel.Size = new Vector2(W - 160, 24);
+            ItemLabel.Size = new Vector2(TextWidth, 24);
             Add(ItemLabel);
 
             DescLabel = new UILabel();
@@ -147,7 +163,7 @@ namespace Simitone.Client.UI.DualScreen
             DescLabel.Wrapped = true;
             DescLabel.MaxLines = DescLines;
             DescLabel.Position = new Vector2(15, RowsBottom + 28);
-            DescLabel.Size = new Vector2(W - 160, DescLines * 16);
+            DescLabel.Size = new Vector2(TextWidth, DescLines * 16);
             Add(DescLabel);
 
             AdLabel = new UILabel();
@@ -156,26 +172,23 @@ namespace Simitone.Client.UI.DualScreen
             AdLabel.CaptionStyle.Color = UIStyle.Current.SecondaryText;
             AdLabel.Alignment = TextAlignment.Left | TextAlignment.Top;
             AdLabel.Position = new Vector2(15, RowsBottom + 28);
-            AdLabel.Size = new Vector2(W - 160, 16);
+            AdLabel.Size = new Vector2(TextWidth, 16);
             Add(AdLabel);
 
-            BackButton = new UIBigButton(false);
-            BackButton.Caption = "Back";
-            BackButton.Width = 220;
-            BackButton.ScaleX = BackButton.ScaleY = 0.5f; //(110 x 50)
-            BackButton.Position = new Vector2(W - 125, RowsBottom + 2);
+            var buttonsLeft = W - 12 - ButtonWidth;
+            BackButton = SmallButton(DualText.Back, new Vector2(buttonsLeft, RowsBottom + 1));
             BackButton.OnButtonClick += (b) => Browse?.Reset(); //items -> the category's subcategories
-            Add(BackButton);
 
             // what's in hand: put it back (as B does), or sell an object picked up off the lot (as Y does)
-            PutBackButton = SmallButton("Put back", new Vector2(W - 125, RowsBottom + 2));
+            PutBackButton = SmallButton(DualText.PutBack, new Vector2(buttonsLeft, RowsBottom + 1));
             PutBackButton.OnButtonClick += (b) => Game.LotControl?.ObjectHolder?.Cancel();
-            SellButton = SmallButton("Sell", new Vector2(W - 125, RowsBottom + 56));
+            SellButton = SmallButton(DualText.Sell, new Vector2(buttonsLeft, RowsBottom + 1 + ButtonHeight + 2));
             SellButton.OnButtonClick += (b) => Game.LotControl?.ObjectHolder?.SellBack(null);
 
-            // the keyboard, over the item info and the mode buttons (last, so it draws on top and gets the touches)
+            // the keyboard, over the item info, the mode buttons and the wall views (last, so it draws on top and gets
+            // the touches), the whole screen wide so its keys are as wide as they can be
             var keysTop = RowsBottom + 4;
-            Keyboard = new UIDualKeyboard(W, ScreenH - keysTop - 4);
+            Keyboard = new UIDualKeyboard(ScreenW, ScreenH - keysTop - 4);
             Keyboard.Position = new Vector2(0, keysTop);
             Keyboard.OnKey = KeyPressed;
             Keyboard.HasText = () => SearchText.Length > 0;
@@ -186,12 +199,13 @@ namespace Simitone.Client.UI.DualScreen
             Current = this;
         }
 
+        /// <summary>One of the game's big buttons at the size the second screen has room for: 132 by 60.</summary>
         private UIBigButton SmallButton(string caption, Vector2 position)
         {
             var button = new UIBigButton(false);
             button.Caption = caption;
-            button.Width = 220;
-            button.ScaleX = button.ScaleY = 0.5f; //(110 x 50)
+            button.Width = ButtonWidth / ButtonScale;
+            button.ScaleX = button.ScaleY = ButtonScale;
             button.Position = position;
             button.Visible = false;
             Add(button);
@@ -342,11 +356,13 @@ namespace Simitone.Client.UI.DualScreen
                 Owner = owner;
                 BoxW = width;
                 BoxH = height;
-                ListenForMouse(new Rectangle(0, 0, (int)width, (int)height), (type, state) =>
+                //(the box is slimmer than a fingertip: its touch area isn't, nor is its clear mark's)
+                var extra = Math.Max(0, (DualLayout.MinTouch - (int)height) / 2);
+                ListenForMouse(new Rectangle(0, -extra, (int)width, (int)height + extra * 2), (type, state) =>
                 {
                     if (type != UIMouseEventType.MouseUp) return;
                     var at = GetMousePosition(state.MouseState);
-                    if (at.X > BoxW - 40 && Owner.SearchText.Length > 0) Owner.SetSearchText("");
+                    if (at.X > BoxW - DualLayout.MinTouch && Owner.SearchText.Length > 0) Owner.SetSearchText("");
                     if (!Owner.KeyboardOpen) Owner.OpenSearch();
                     HITVM.Get()?.PlaySoundEvent(UISounds.Click);
                 });
@@ -379,7 +395,7 @@ namespace Simitone.Client.UI.DualScreen
                 if (Owner.SearchText.Length == 0)
                 {
                     style.Color = PadDraw.Ink * 0.45f;
-                    shown = Owner.KeyboardOpen ? "" : "Search all items\u2026";
+                    shown = Owner.KeyboardOpen ? "" : DualText.SearchPrompt;
                 }
                 else
                 {
@@ -419,9 +435,9 @@ namespace Simitone.Client.UI.DualScreen
             else if (browse != null && browse.Searching)
             {
                 var found = browse.FilterCategory?.Count() ?? 0;
-                text = (found == 0) ? "" : (found == 1) ? "1 item found" : found + " items found"; //(none: the list says so)
+                text = (found == 0) ? "" : (found == 1) ? DualText.OneFound : DualText.ManyFound(found); //(none: the list says so)
             }
-            else if (browse != null && browse.ChoosingSub) text = "Choose a kind of item, or search";
+            else if (browse != null && browse.ChoosingSub) text = DualText.ChooseKind;
             string desc = null, ads = null;
             if (holding != null && holding.IsBought)
             {
@@ -429,9 +445,9 @@ namespace Simitone.Client.UI.DualScreen
                 var name = Game.LotControl.PickupPanel?.TitleLabel?.Caption;
                 text = string.IsNullOrEmpty(name) ? (holding.RealEnt?.ToString() ?? "") : name;
                 var value = holding.RealEnt?.MultitileGroup?.Price ?? holding.Group?.Price ?? 0;
-                if (!holding.CanDelete) desc = "It can't be sold. Place it somewhere else, or put it back.";
-                else if (value > 0) desc = "Sell it for §" + value.ToString("##,#0") + ", place it somewhere else, or put it back.";
-                else desc = "Throw it away, place it somewhere else, or put it back.";
+                if (!holding.CanDelete) desc = DualText.CantSell;
+                else if (value > 0) desc = DualText.SellFor("§" + value.ToString("##,#0"));
+                else desc = DualText.ThrowAway;
                 ads = "";
             }
             if (ItemLabel.Caption != text) ItemLabel.Caption = text;
@@ -486,7 +502,7 @@ namespace Simitone.Client.UI.DualScreen
             var descTop = RowsBottom + 28;
             var room = Bottom - descTop - ((ads.Length > 0) ? lineHeight + 2 : 0);
             DescLabel.MaxLines = System.Math.Max(1, System.Math.Min(DescLines, (int)(room / lineHeight)));
-            DescLabel.Size = new Vector2(W - 160, DescLabel.MaxLines * lineHeight);
+            DescLabel.Size = new Vector2(TextWidth, DescLabel.MaxLines * lineHeight);
             DescLabel.Caption = "";
             DescLabel.Caption = desc; //(wrapped again for the new line limit)
             AdLabel.Caption = ads;
@@ -499,7 +515,7 @@ namespace Simitone.Client.UI.DualScreen
             base.Draw(batch);
             if (!Visible || KeyboardOpen || !PadFocusShown || !Navigator.Focused.WillDraw()) return;
             //the pad's focus: Simitone's mint frame, as on the main screen (its scale is this screen's)
-            UISecondScreen.DrawPadOutline(batch, UIFocusNavigator.GlobalRect(Navigator.Focused), Time);
+            UISecondScreen.DrawPadOutline(batch, UISecondScreen.FocusRect(Navigator.Focused), Time);
         }
 
         /// <summary>Lets go of the catalog (and whatever it had picked), as leaving buy or build mode does.</summary>

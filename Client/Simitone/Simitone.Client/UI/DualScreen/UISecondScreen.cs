@@ -19,7 +19,8 @@ namespace Simitone.Client.UI.DualScreen
     /// <see cref="SecondScreen.Present"/> hands each new image to the platform to show. Its touches come from the
     /// platform too. On a lot it shows the lot's controls (<see cref="UIDualDeck"/>); in the neighbourhood, its
     /// buttons and the house panel (<see cref="UIDualNeighbourhood"/>); in Create a Family, the Sim's panel and the
-    /// screen's buttons (<see cref="UIDualCAS"/>); elsewhere, a title.
+    /// screen's buttons (<see cref="UIDualCAS"/>); elsewhere, the logo. Behind all of them, Simitone's loading
+    /// background, dimmed (<see cref="UIDualBackground"/>).
     /// </summary>
     public class UISecondScreen : UIExternalContainer
     {
@@ -44,6 +45,7 @@ namespace Simitone.Client.UI.DualScreen
 
         private UIElement Content;
         private object ContentFor;
+        private UIDualBackground Background;
         private readonly PadOutlineLayer Outline = new PadOutlineLayer();
 
         public UISecondScreen(int pixelWidth, int pixelHeight) : base(1, 1)
@@ -55,7 +57,7 @@ namespace Simitone.Client.UI.DualScreen
             // the texture is Size x scale (rounded down): a hair over, so it comes out at the screen's exact size
             Size = new Vector2(pixelWidth / UIScale + 0.01f, pixelHeight / UIScale + 0.01f);
             NeedFrames = 0; //(no copy of each frame to the CPU: the image goes straight to the screen)
-            ClearColor = new Color(22, 28, 38);
+            ClearColor = Color.Black; //(under the background, which covers it)
             Visible = false;
             mouse = Away;
         }
@@ -177,6 +179,11 @@ namespace Simitone.Client.UI.DualScreen
             if (Content != null && want == ContentFor) return;
             if (Content != null) Remove(Content);
             ContentFor = want;
+            if (Background == null)
+            {
+                Background = new UIDualBackground(LogicalWidth, LogicalHeight);
+                Add(Background); //(first: behind whatever shows)
+            }
             if (want == null) Content = new UIDualIdle(LogicalWidth, LogicalHeight);
             else if (want is UINeighborhoodSelectionPanel) Content = new UIDualNeighbourhood(game, LogicalWidth, LogicalHeight);
             else if (want is TS1CASScreen cas) Content = new UIDualCAS(cas, LogicalWidth, LogicalHeight);
@@ -204,6 +211,30 @@ namespace Simitone.Client.UI.DualScreen
         }
 
         /// <summary>
+        /// Where the pad's outline goes round an element on this screen, in its pixels: the element's bounds, and for
+        /// a button whose touch area is larger than its picture (UIButton.InflateHitbox, which grows it evenly all
+        /// round) that whole area. (Such a button's own bounds have the area's size but start at the picture's corner,
+        /// which would put the outline down and to the right of what's tapped.)
+        /// </summary>
+        public static Rectangle FocusRect(UIElement element)
+        {
+            if (element is UIButton button && !(element is IPadNavigable))
+            {
+                var bounds = button.GetBounds();
+                var picture = button.Size;
+                var dx = (bounds.Width - picture.X) / 2f;
+                var dy = (bounds.Height - picture.Y) / 2f;
+                if (bounds.X == 0 && bounds.Y == 0 && dx >= 0 && dy >= 0 && (dx >= 1 || dy >= 1))
+                {
+                    var a = element.LocalPoint(new Vector2(-dx, -dy));
+                    var b = element.LocalPoint(new Vector2(bounds.Width - dx, bounds.Height - dy));
+                    return new Rectangle((int)Math.Min(a.X, b.X), (int)Math.Min(a.Y, b.Y), (int)Math.Abs(b.X - a.X), (int)Math.Abs(b.Y - a.Y));
+                }
+            }
+            return UIFocusNavigator.GlobalRect(element);
+        }
+
+        /// <summary>
         /// The focus outline of a main-screen navigator whose focus is on this screen (the neighbourhood's house panel,
         /// Create a Family's panel), drawn over everything here. See <see cref="SecondScreen.ElsewhereFocus"/>.
         /// </summary>
@@ -224,25 +255,22 @@ namespace Simitone.Client.UI.DualScreen
                 var focused = nav.Focused;
                 if (focused == null || !focused.WillDraw() || !SecondScreen.IsOnSecondScreen(focused)) return;
                 if ((focused as IPadOwnFocus)?.PadShowsFocus ?? false) return; //(it shows the focus itself)
-                DrawPadOutline(batch, UIFocusNavigator.GlobalRect(focused), Time);
+                DrawPadOutline(batch, FocusRect(focused), Time);
             }
         }
     }
 
-    /// <summary>The second screen away from a lot: the title, and where the controls will be.</summary>
+    /// <summary>
+    /// The second screen away from a lot: Simitone's logo, as on the loading screen (over the same background), and
+    /// where the controls will be.
+    /// </summary>
     public class UIDualIdle : UIContainer
     {
         public UIDualIdle(float width, float height)
         {
-            var title = new UILabel();
-            title.CaptionStyle = title.CaptionStyle.Clone();
-            title.CaptionStyle.Size = 37;
-            title.CaptionStyle.Color = UIStyle.Current.Text;
-            title.Alignment = TextAlignment.Center | TextAlignment.Middle;
-            title.Size = new Vector2(width, 60);
-            title.Position = new Vector2(0, height / 2 - 60);
-            title.Caption = "Simitone";
-            Add(title);
+            var logo = new UIDualLogo(Math.Min(width * 0.72f, 520));
+            logo.Position = new Vector2(width / 2, height / 2 - 24);
+            Add(logo);
 
             var hint = new UILabel();
             hint.CaptionStyle = hint.CaptionStyle.Clone();
@@ -250,8 +278,8 @@ namespace Simitone.Client.UI.DualScreen
             hint.CaptionStyle.Color = UIStyle.Current.Text * 0.7f;
             hint.Alignment = TextAlignment.Center | TextAlignment.Middle;
             hint.Size = new Vector2(width, 30);
-            hint.Position = new Vector2(0, height / 2 + 5);
-            hint.Caption = "On a lot, your Sims' controls show up here.";
+            hint.Position = new Vector2(0, height / 2 - 24 + logo.Height / 2 + 14);
+            hint.Caption = DualText.IdleHint;
             Add(hint);
         }
     }

@@ -73,7 +73,7 @@ namespace Simitone.Client.UI.DualScreen
         {
             var switcher = Game.NeighSwitcher;
             Title.Caption = NeighbourhoodName(switcher?.NeighMode ?? 4);
-            Hint.Caption = (Game.MoveInFamily != null) ? "Choose a lot for the family on the top screen." : "Choose a house on the top screen.";
+            Hint.Caption = (Game.MoveInFamily != null) ? DualText.ChooseLot : DualText.ChooseHouse;
             UpdateMirrors(switcher);
             base.Update(state);
         }

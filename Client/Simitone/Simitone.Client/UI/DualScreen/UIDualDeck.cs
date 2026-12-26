@@ -23,22 +23,26 @@ using System.Linq;
 namespace Simitone.Client.UI.DualScreen
 {
     /// <summary>
-    /// A lot's controls on the second screen, so the main screen only shows the lot:
-    /// - the money, the floor (up and down), the cutaway button and the clock (tap the clock for the speed buttons),
-    ///   along the top;
-    /// In live (and options) mode:
-    /// - the family: tap a Sim to control them (the one you control is outlined);
-    /// - the controlled Sim's pages: needs (in the game's two columns), job, personality, relationships and inventory
-    ///   (the game's own panels), picked along a row of names, or with the pad's LT and RT. The main screen's panel
-    ///   for these stays closed;
-    /// - the controlled Sim's actions (tap one to cancel it, as on the main screen, which hides its own queue unless the
-    ///   controller is using it);
-    /// In buy and build mode, the catalog instead (<see cref="UIDualCatalog"/>).
-    /// - Live, Buy, Build and Options, along the bottom. Buy and Build show their catalog here; Options opens its panel
-    ///   on the main screen (as its mode button does). Tapping the lit one again goes back to Live. From those, Live
-    ///   goes back to live mode; in live mode it goes back to the needs.
+    /// A lot's controls on the second screen, so the main screen only shows the lot. Everything has one place
+    /// (<see cref="DualLayout"/>) and nothing moves, opens or closes as it's used:
+    /// - along the top, the money and the clock, with the clock's four speed buttons always out;
+    /// - down the right, the floor (up, its name, down) and the four wall views, each a button of its own;
+    /// - along the bottom, Live, Buy, Build and Options.
+    /// In live (and options) mode, between those:
+    /// - down the left, the controlled Sim's pages by their icons (the main panel's): needs, job, personality,
+    ///   relationships and inventory. The pad's LT and RT turn them too. The main screen's panel stays closed;
+    /// - the family: tap a Sim to control them (the one you control is ringed). Under each portrait an arc shows
+    ///   the Sim's mood, and a mark shows when one of their needs is nearly out, so the whole household can be
+    ///   read at a glance;
+    /// - the page, under its title: the needs in the game's two columns, or one of the game's own panels laid out
+    ///   for this space (see <see cref="UISubpanel.Area"/>);
+    /// - the controlled Sim's actions (tap one to cancel it, as on the main screen, which hides its own queue
+    ///   unless the controller is using it).
+    /// In buy and build mode, the catalog instead (<see cref="UIDualCatalog"/>), left of the floor and walls.
+    /// Options opens its panel on the main screen (as its mode button does). Tapping the lit mode again goes back to
+    /// Live. From those, Live goes back to live mode; in live mode it goes back to the needs.
     /// The main screen hides its own copies of these while the second screen shows them (UISimitoneFrontend).
-    /// The pad reaches all of this from live mode: Y moves it here (to the actions, or the page's name if there are
+    /// The pad reaches all of this from live mode: Y moves it here (to the actions, or the page's button if there are
     /// none), the d-pad moves between the controls, A presses one, LT and RT still turn the pages, and B or Y goes
     /// back to the lot (see <see cref="PadUpdate"/>, run by UILotControlPadHelper).
     /// </summary>
@@ -46,37 +50,40 @@ namespace Simitone.Client.UI.DualScreen
     {
         private readonly TS1GameScreen Game;
         private readonly float W, H;
+        public readonly DualLayout Layout;
 
         private UIClockPanel Clock;
         private UIStencilButton FloorUp, FloorDown;
         private UILabel FloorLabel;
         private int LastFloor = -1;
-        /// <summary>Live mode's part (family, needs, actions); hidden while the catalog shows.</summary>
+        private readonly UIStencilButton[] WallButtons = new UIStencilButton[4];
+        private UIDualBand WallDivider;
+        /// <summary>Live mode's part (the pages' buttons, family, page, actions); hidden while the catalog shows.</summary>
         private UIContainer LiveGroup = new UIContainer();
         private UIDualCatalog Catalog;
         private UIMoneyPanel Money;
-        private UITwoStateButton CutBtn;
-        private int LastCut = -1;
-        private float LastClockTween = -1;
 
-        private readonly List<Tuple<short, UIAvatarSelectButton>> Family = new List<Tuple<short, UIAvatarSelectButton>>();
+        private readonly List<FamilyEntry> Family = new List<FamilyEntry>();
         private string FamilyKey;
+        /// <summary>A need at or under this (of -100 to 100) marks the Sim's portrait: it's nearly out.</summary>
+        private const int CriticalNeed = -70;
 
         private readonly UIMotiveBar[] Motives = new UIMotiveBar[8];
         private readonly UILabel[] MotiveLabels = new UILabel[8];
 
         /// <summary>The deck on the second screen, while there is one (the pad turns its pages).</summary>
         public static UIDualDeck Current { get; private set; }
-        public static readonly string[] PageNames = { "Needs", "Job", "Personality", "Relationships", "Inventory" };
+        /// <summary>The pages' names (the main panel's), for the pad's prompts.</summary>
+        public static string[] PageNames => Current?.Names ?? DualText.DefaultPageNames;
+        private readonly string[] Names;
         /// <summary>The Sim's page showing: 0 needs, then job, personality, relationships, inventory.</summary>
         public int Page { get; private set; }
         private UISubpanel PagePanel;
-        private readonly PageTab[] PageTabs = new PageTab[5];
-        private const float FamilyY = 102, FamilyScale = 0.8f;
-        private const float PageTabsY = 158, PageTop = 186, PageBottom = 360;
+        private readonly UICatButton[] PageButtons;
+        private UIDualTitle Title;
+        private string TitleFor;
         private UIInteractionQueue Queue;
         private QueuePadTarget QueueTarget;
-        private const float QueueScale = 0.75f;
         private static readonly VMMotive[] MotiveOrder =
         {
             VMMotive.Hunger, VMMotive.Comfort, VMMotive.Hygiene, VMMotive.Bladder,
@@ -87,68 +94,110 @@ namespace Simitone.Client.UI.DualScreen
         private static readonly string[] TabIcons = { "mode_live.png", "mode_buy.png", "mode_build.png", "mode_options.png" };
         private readonly UIContainer[] TabHolders = new UIContainer[4];
         private readonly TabButton[] Tabs = new TabButton[4];
-        private const float TabScale = 0.6f;
+        private static readonly string[] WallIcons = { "cut_stencil_down.png", "cut_stencil_away.png", "cut_stencil_up.png", "cut_stencil_roof.png" };
 
         public UIDualDeck(TS1GameScreen game, float width, float height)
         {
             Game = game;
             W = width;
             H = height;
+            Layout = new DualLayout(width, height);
             var ui = Content.Get().CustomUI;
             var gd = GameFacade.GraphicsDevice;
 
-            // --- top row: money (left), cutaway and clock (right), as on the main screen
+            // --- the frame: bands in the main panel's colour behind the header, the floor and walls, and the modes
+            Add(new UIDualBand(Layout.Header));
+            Add(new UIDualBand(Layout.Footer));
+            Add(new UIDualBand(Layout.RightRail, 0.8f));
+            Add(LiveGroup);
+
+            // --- header: money (left) and the clock with its speeds (right)
             Money = new UIMoneyPanel(game);
-            Money.Position = new Vector2(15, 28);
+            Money.Position = Layout.MoneyPosition;
+            //(nothing above it to drift up into: a change shows beside it)
+            Money.ChangeFrom = new Vector2(134, 0);
+            Money.ChangeTo = new Vector2(134, -16);
+            Money.ChangeAlignment = TextAlignment.Left | TextAlignment.Middle;
             Add(Money);
 
-            CutBtn = new UITwoStateButton(ui.Get("cut_btn_down.png").Get(gd));
-            CutBtn.Y = 15;
-            CutBtn.OnButtonClick += (b) => NextCutaway();
-            Add(CutBtn);
+            Clock = new UIClockPanel(game.vm);
+            Clock.Pin(DualLayout.SpeedPitch, DualLayout.MinTouch);
+            Clock.Position = Layout.ClockPosition;
+            for (int i = 0; i < Clock.Btns.Length && i < DualText.Speeds.Length; i++) Clock.Btns[i].Tooltip = DualText.Speeds[i];
+            Add(Clock);
 
-            // the floor (as the main screen's panel has it): down, the floor's name, up
-            FloorDown = new UIStencilButton(ui.Get("level_down.png").Get(gd));
-            FloorDown.Position = new Vector2(152, 15);
-            FloorDown.OnButtonClick += (b) => { if (Game.Level > 1) Game.Level--; };
-            Add(FloorDown);
+            // --- down the right: the floor (as the main screen's panel has it: up, its name, down), then the wall views
+            var railScale = Math.Min(1f, Layout.RailButton / (float)DualLayout.MinTouch);
+            FloorUp = new UIStencilButton(ui.Get("level_up.png").Get(gd));
+            FloorUp.Tooltip = DualText.FloorUp;
+            FloorUp.OnButtonClick += (b) => { if (Game.Level < 5) Game.Level++; };
+            Place(FloorUp, Layout.FloorUp, 51, 51, railScale);
+            Add(FloorUp);
             FloorLabel = new UILabel();
             FloorLabel.CaptionStyle = FloorLabel.CaptionStyle.Clone();
             FloorLabel.CaptionStyle.Size = 15;
             FloorLabel.CaptionStyle.Color = UIStyle.Current.Text;
             FloorLabel.Alignment = TextAlignment.Middle | TextAlignment.Center;
-            FloorLabel.Position = new Vector2(203, 30);
-            FloorLabel.Size = new Vector2(44, 20);
+            FloorLabel.Position = new Vector2(Layout.FloorLabel.X, Layout.FloorLabel.Y);
+            FloorLabel.Size = new Vector2(Layout.FloorLabel.Width, Layout.FloorLabel.Height);
             Add(FloorLabel);
-            FloorUp = new UIStencilButton(ui.Get("level_up.png").Get(gd));
-            FloorUp.Position = new Vector2(247, 15);
-            FloorUp.OnButtonClick += (b) => { if (Game.Level < 5) Game.Level++; };
-            Add(FloorUp);
+            FloorDown = new UIStencilButton(ui.Get("level_down.png").Get(gd));
+            FloorDown.Tooltip = DualText.FloorDown;
+            FloorDown.OnButtonClick += (b) => { if (Game.Level > 1) Game.Level--; };
+            Place(FloorDown, Layout.FloorDown, 51, 51, railScale);
+            Add(FloorDown);
 
-            Clock = new UIClockPanel(game.vm);
-            Clock.X = W - (334 + 15);
-            Clock.Y = 15;
-            Add(Clock);
-
-            Add(LiveGroup);
-
-            // --- the pages' names, under the family
-            for (int i = 0; i < PageNames.Length; i++)
+            var divider = Layout.RailDivider;
+            WallDivider = new UIDualBand(divider) { Color = UIStyle.Current.Text * 0.25f };
+            Add(WallDivider);
+            // (the main screen keeps these behind one button, which opens them over the lot; here each has its place)
+            for (int i = 0; i < 4; i++)
             {
-                var page = i;
-                var tab = new PageTab(PageNames[i], W / PageNames.Length, 24);
-                tab.Position = new Vector2(W * i / PageNames.Length, PageTabsY);
-                tab.OnClick = () => ShowPage(page);
-                LiveGroup.Add(tab);
-                PageTabs[i] = tab;
+                var mode = i;
+                var button = new UIStencilButton(ui.Get(WallIcons[i]).Get(gd));
+                button.Tooltip = DualText.WallViews[i];
+                button.OnButtonClick += (b) => SetWalls(mode);
+                Place(button, Layout.Wall(i), 52, 52, railScale);
+                Add(button);
+                WallButtons[i] = button;
             }
 
+            // --- down the left: the Sim's pages, by the main panel's icons and names
+            LiveGroup.Add(new UIDualBand(Layout.LeftRail, 0.8f));
+            var pages = game.Frontend?.MainPanel?.LiveCategories;
+            var count = Math.Max(1, Math.Min(DualText.DefaultPageNames.Length, pages?.Count ?? DualText.DefaultPageNames.Length));
+            Names = new string[count];
+            PageButtons = new UICatButton[count];
+            for (int i = 0; i < count; i++)
+            {
+                var page = i;
+                Names[i] = pages?[i].Name ?? DualText.DefaultPageNames[i];
+                var button = new UICatButton(ui.Get(pages?[i].IconName ?? DefaultPageIcons[i]).Get(gd));
+                button.Tooltip = Names[i];
+                button.OnButtonClick += (b) => ShowPage(page);
+                Place(button, Layout.PageButton(i, count), 65, 65, DualLayout.PageIconScale);
+                LiveGroup.Add(button);
+                PageButtons[i] = button;
+            }
+
+            // --- the page: a panel with a title bar along its top, as the dialogs have
+            var body = Layout.PageBody;
+            LiveGroup.Add(new UIDualBand(Rectangle.Union(Layout.PageTitle, body)));
+            Title = new UIDualTitle(Layout.PageTitle.Width, Layout.PageTitle.Height);
+            Title.Position = new Vector2(Layout.PageTitle.X, Layout.PageTitle.Y);
+            LiveGroup.Add(Title);
+
             // --- needs: two columns of four (hunger, comfort, hygiene, bladder | energy, fun, social, room)
-            var colWidth = (W - 45) / 2;
+            const int pad = 14, between = 20;
+            var colWidth = (body.Width - pad * 2 - between) / 2;
+            //(a row is a name, about 16 high, over a 20 high bar: 42 from the name's top to the bar's bottom, with the
+            //name's baseline 16 down)
+            var rowPitch = Math.Min(46f, body.Height / 4f);
+            var rowsTop = body.Y + (body.Height - rowPitch * 4) / 2 + (rowPitch - 42) / 2 + 16;
             for (int i = 0; i < 8; i++)
             {
-                var x = 15 + (i / 4) * (colWidth + 15);
-                var y = 202 + (i % 4) * 44;
+                var x = body.X + pad + (i / 4) * (colWidth + between);
+                var y = rowsTop + (i % 4) * rowPitch;
 
                 var label = new UILabel();
                 label.CaptionStyle = label.CaptionStyle.Clone();
@@ -162,21 +211,28 @@ namespace Simitone.Client.UI.DualScreen
                 MotiveLabels[i] = label;
 
                 var bar = new UIMotiveBar();
-                bar.Width = (int)colWidth;
+                bar.Width = colWidth;
                 bar.Position = new Vector2(x, y + 6);
                 LiveGroup.Add(bar);
                 Motives[i] = bar;
             }
 
-            // --- the controlled Sim's actions, under the needs (the running one large, on the left), at 3/4 size to fit
-            // between the needs and the modes: the running one's ring is 106 across, centred 73 in
+            // --- the controlled Sim's actions, under the page: the running one large on the left, the ones waiting
+            // behind it in a row, each with a place wide enough to tap
+            var s = DualLayout.QueueScale;
             Queue = new UIInteractionQueue(game.LotControl?.ActiveEntity, game.vm);
-            Queue.ScaleX = Queue.ScaleY = QueueScale;
-            Queue.Position = new Vector2(15, 404 - 73 * QueueScale);
+            Queue.ScaleX = Queue.ScaleY = s;
+            Queue.Position = Layout.QueueActive; //(its places are measured from the running action's centre)
+            Queue.ActivePosition = Vector2.Zero;
+            Queue.WaitingPosition = new Vector2((Layout.QueueFirstWaiting.X - Layout.QueueActive.X) / s, 0);
+            Queue.WaitingPitch = DualLayout.MinTouch / s;
+            Queue.WaitingTouch = (int)(DualLayout.MinTouch / s);
+            Queue.MaxWidth = (Layout.Centre.Right - Layout.QueueActive.X) / s;
             LiveGroup.Add(Queue);
             //(for the pad: the actions are one stop, left and right moving along them)
-            QueueTarget = new QueuePadTarget(Queue, new Rectangle(0, 0, (int)(W - 30), (int)(106 * QueueScale)));
-            QueueTarget.Position = new Vector2(15, 404 - 53 * QueueScale);
+            var row = Layout.QueueRow;
+            QueueTarget = new QueuePadTarget(Queue, new Rectangle(0, 0, row.Width, row.Height));
+            QueueTarget.Position = new Vector2(row.X, row.Y);
             LiveGroup.Add(QueueTarget);
 
             // --- modes, along the bottom
@@ -184,8 +240,8 @@ namespace Simitone.Client.UI.DualScreen
             {
                 var mode = TabModes[i];
                 var holder = new UIContainer();
-                holder.ScaleX = holder.ScaleY = TabScale; //(the button animates its own scale when pressed)
-                holder.Position = new Vector2(W * (i + 0.5f) / 4, H - 128 * TabScale / 2 - 12);
+                holder.ScaleX = holder.ScaleY = DualLayout.ModeScale; //(the button animates its own scale when pressed)
+                holder.Position = Layout.Mode(i);
                 var btn = new TabButton(ui.Get(TabIcons[i]).Get(gd));
                 btn.OnButtonClick += (b) => ModeClicked(mode);
                 holder.Add(btn);
@@ -193,8 +249,23 @@ namespace Simitone.Client.UI.DualScreen
                 TabHolders[i] = holder;
                 Tabs[i] = btn;
             }
+            Page = -1;
             ShowPage(0);
             Current = this;
+        }
+
+        private static readonly string[] DefaultPageIcons =
+            { "live_motives.png", "live_job.png", "live_personality.png", "live_relationships.png", "live_inventory.png" };
+
+        /// <summary>
+        /// Puts a button's picture (of this size) in the middle of an area, at a scale, and makes the whole area its
+        /// touch area: the pictures are smaller than a fingertip, their places aren't.
+        /// </summary>
+        private static void Place(UIButton button, Rectangle area, float artWidth, float artHeight, float scale)
+        {
+            button.ScaleX = button.ScaleY = scale;
+            button.Position = new Vector2(area.X + (area.Width - artWidth * scale) / 2, area.Y + (area.Height - artHeight * scale) / 2);
+            button.InflateHitbox((int)((area.Width / scale - artWidth) / 2), (int)((area.Height / scale - artHeight) / 2));
         }
 
         // ---- the pad (from the lot: see UILotControlPadHelper)
@@ -234,17 +305,14 @@ namespace Simitone.Client.UI.DualScreen
         {
             PadNavigator.Clear();
             Queue.ClearPadFocus();
-            if (Clock.Expand) Clock.SetExpanded(false);
         }
 
-        /// <summary>First the actions, if there are any; otherwise the name of the page showing.</summary>
-        public UIElement PadDefaultFocus => (QueueTarget.PadFocusable) ? (UIElement)QueueTarget : PageTabs[Page];
+        /// <summary>First the actions, if there are any; otherwise the button of the page showing.</summary>
+        public UIElement PadDefaultFocus => (QueueTarget.PadFocusable) ? (UIElement)QueueTarget : PageButtons[Page];
 
         public bool PadCancel()
         {
-            //B: the clock's speed buttons close first, as tapping away from them does
-            if (Clock.Expand) Clock.SetExpanded(false);
-            else PadExit = true;
+            PadExit = true;
             HITVM.Get().PlaySoundEvent(UISounds.Click);
             return true;
         }
@@ -254,30 +322,33 @@ namespace Simitone.Client.UI.DualScreen
         /// <summary>Shows one of the Sim's pages (wrapping round): the needs, or one of the game's live panels.</summary>
         public void ShowPage(int page)
         {
-            page = ((page % PageNames.Length) + PageNames.Length) % PageNames.Length;
+            var count = Names.Length;
+            page = ((page % count) + count) % count;
             if (page == Page && (page == 0 || PagePanel != null)) return;
             Page = page;
             PagePanel?.Kill();
             PagePanel = null;
             UISubpanel panel = null;
+            //the game's panels, laid out for the page's area here (on the main screen they're a strip along the bottom)
+            var body = Layout.PageBody;
+            var area = new Point(body.Width, body.Height);
             switch (page)
             {
-                case 1: panel = new UIJobSubpanel(Game); break;
-                case 2: panel = new UIPersonalitySubpanel(Game); break;
-                case 3: panel = new UIRelationshipSubpanel(Game); break;
-                case 4: panel = new UIInventorySubpanel(Game); break;
+                case 1: panel = new UIJobSubpanel(Game, area); break;
+                case 2: panel = new UIPersonalitySubpanel(Game, area); break;
+                case 3: panel = new UIRelationshipSubpanel(Game, area); break;
+                case 4: panel = new UIInventorySubpanel(Game, area); break;
             }
             if (panel != null)
             {
-                //made for the main screen's panel (128 high, the screen's width less the panel's buttons): scaled to fit
-                var scale = Math.Min(1f, (W - 30) / Math.Max(1f, panel.Size.X));
-                panel.ScaleX = panel.ScaleY = scale;
-                panel.Position = new Vector2(15, PageTop + (PageBottom - PageTop - 128 * scale) / 2);
+                panel.Position = new Vector2(body.X, body.Y);
                 LiveGroup.Add(panel);
                 PagePanel = panel;
             }
-            for (int i = 0; i < PageTabs.Length; i++) PageTabs[i].Selected = i == page;
+            for (int i = 0; i < PageButtons.Length; i++) PageButtons[i].Selected = i == page;
             foreach (var label in MotiveLabels) label.Visible = page == 0;
+            TitleFor = null;
+            UpdateTitle();
             UpdateMotives();
         }
 
@@ -288,13 +359,24 @@ namespace Simitone.Client.UI.DualScreen
             HITVM.Get().PlaySoundEvent(UISounds.Click);
         }
 
+        /// <summary>The page's title: whose page it is, and which.</summary>
+        private void UpdateTitle()
+        {
+            var sim = Game.SelectedAvatar;
+            var key = (sim?.ObjectID ?? -1) + "/" + Page;
+            if (key == TitleFor) return;
+            TitleFor = key;
+            Title.Caption = (sim == null) ? DualText.NoSim : DualText.PageTitle(sim.Name, Names[Page]);
+        }
+
         public override void Update(UpdateState state)
         {
             UpdateFamily();
             UpdateMotives();
+            UpdateTitle();
             var owner = Game.LotControl?.ActiveEntity;
             if (Queue.QueueOwner != owner) Queue.QueueOwner = owner;
-            UpdateCutaway();
+            UpdateWalls();
             UpdateFloor();
             UpdateCatalog();
             UpdateTabs();
@@ -314,9 +396,26 @@ namespace Simitone.Client.UI.DualScreen
                 FloorDown.Disabled = level <= 1;
                 FloorUp.Disabled = level >= 5;
             }
-            // (the clock's speed buttons, while it shows them, reach over here)
-            var show = Clock.TweenHook == 0;
-            FloorDown.Visible = FloorUp.Visible = FloorLabel.Visible = show;
+        }
+
+        // ---- walls: a button for each view, the one in use lit
+
+        private void SetWalls(int mode)
+        {
+            if (Game.LotControl == null) return;
+            var frontend = Game.Frontend;
+            if (frontend != null) frontend.SetWallsMode(mode); //(as the main screen's picker does)
+            else
+            {
+                Game.LotControl.World.State.DrawRoofs = mode == 3;
+                Game.LotControl.WallsMode = mode;
+            }
+        }
+
+        private void UpdateWalls()
+        {
+            var mode = Game.LotControl?.WallsMode ?? 0;
+            for (int i = 0; i < WallButtons.Length; i++) WallButtons[i].Selected = i == mode;
         }
 
         // ---- buy and build: the catalog in place of live mode's part
@@ -332,13 +431,15 @@ namespace Simitone.Client.UI.DualScreen
             }
             if (catalogMode && Catalog == null)
             {
-                Catalog = new UIDualCatalog(Game, mode, W, 70, H - 128 * TabScale - 12 - 6, H);
+                Catalog = new UIDualCatalog(Game, mode, Layout);
                 Add(Catalog);
             }
             LiveGroup.Visible = !catalogMode;
-            //(the catalog's search keyboard covers the mode buttons while it shows)
+            //(the catalog's search keyboard covers the mode buttons and the wall views while it shows)
             var typing = Catalog?.KeyboardOpen ?? false;
             foreach (var holder in TabHolders) holder.Visible = !typing;
+            foreach (var button in WallButtons) button.Visible = !typing;
+            WallDivider.Visible = !typing;
         }
 
         /// <summary>The second screen leaves the lot: its catalog lets go of what it picked.</summary>
@@ -351,6 +452,14 @@ namespace Simitone.Client.UI.DualScreen
         }
 
         // ---- family
+
+        private class FamilyEntry
+        {
+            public short ID;
+            public VMAvatar Sim;
+            public FamilyButton Button;
+            public UIContainer Holder;
+        }
 
         private List<VMAvatar> FamilyMembers()
         {
@@ -369,28 +478,39 @@ namespace Simitone.Client.UI.DualScreen
             if (key != FamilyKey)
             {
                 FamilyKey = key;
-                foreach (var old in Family) LiveGroup.Remove(old.Item2.Parent);
+                foreach (var old in Family) LiveGroup.Remove(old.Holder);
                 Family.Clear();
-                var spacing = Math.Min(90f, (W - 30) / Math.Max(1, members.Count));
-                var start = W / 2 - spacing * (members.Count - 1) / 2;
+                var pitch = Layout.PortraitPitch(members.Count);
                 int i = 0;
                 foreach (var sim in members)
                 {
                     var id = sim.ObjectID;
-                    var btn = new UIAvatarSelectButton(UIIconCache.GetObject(sim));
+                    var btn = new FamilyButton(UIIconCache.GetObject(sim));
                     btn.Name = sim.Name;
+                    btn.NameWidth = pitch / DualLayout.PortraitScale - 6;
                     btn.OnButtonClick += (b) => SelectSim(id);
-                    //a little smaller, to leave room for the pages' names (in a holder: the button animates its own scale)
+                    //(in a holder: the button animates its own scale)
                     var holder = new UIContainer();
-                    holder.ScaleX = holder.ScaleY = FamilyScale;
-                    holder.Position = new Vector2(start + spacing * (i++), FamilyY);
+                    holder.ScaleX = holder.ScaleY = DualLayout.PortraitScale;
+                    holder.Position = Layout.Portrait(i++, members.Count);
                     holder.Add(btn);
                     LiveGroup.Add(holder);
-                    Family.Add(Tuple.Create(id, btn));
+                    Family.Add(new FamilyEntry { ID = id, Sim = sim, Button = btn, Holder = holder });
                 }
             }
             var selected = Game.SelectedAvatar?.ObjectID ?? -1;
-            foreach (var entry in Family) entry.Item2.Outlined = entry.Item1 == selected;
+            foreach (var entry in Family)
+            {
+                entry.Button.Outlined = entry.ID == selected;
+                // the household at a glance: each Sim's mood, and whether a need is nearly out
+                entry.Button.Mood = (entry.Sim.GetMotiveData(VMMotive.Mood) + 100) / 200f;
+                var critical = false;
+                foreach (var motive in MotiveOrder)
+                {
+                    if (motive != VMMotive.Room && entry.Sim.GetMotiveData(motive) <= CriticalNeed) critical = true;
+                }
+                entry.Button.Critical = critical;
+            }
         }
 
         private void SelectSim(short id)
@@ -409,35 +529,6 @@ namespace Simitone.Client.UI.DualScreen
             {
                 Motives[i].Visible = sim != null && Page == 0;
                 if (sim != null) Motives[i].MotiveValue = sim.GetMotiveData(MotiveOrder[i]);
-            }
-        }
-
-        // ---- cutaway: each tap goes to the next wall view (cut away, walls up, roof, walls down)
-
-        private static readonly string[] CutImages = { "cut_btn_down.png", "cut_btn_away.png", "cut_btn_up.png", "cut_btn_roof.png" };
-
-        private void NextCutaway()
-        {
-            var lot = Game.LotControl;
-            if (lot == null) return;
-            var next = (lot.WallsMode + 1) % 4;
-            lot.World.State.DrawRoofs = next == 3;
-            lot.WallsMode = next;
-        }
-
-        private void UpdateCutaway()
-        {
-            var mode = Game.LotControl?.WallsMode ?? 0;
-            if (mode != LastCut && mode >= 0 && mode < 4)
-            {
-                LastCut = mode;
-                CutBtn.Texture = Content.Get().CustomUI.Get(CutImages[mode]).Get(GameFacade.GraphicsDevice);
-            }
-            // (as on the main screen: the button moves aside while the clock shows its speed buttons)
-            if (Clock.TweenHook != LastClockTween)
-            {
-                LastClockTween = Clock.TweenHook;
-                CutBtn.X = W - (256 + 138f * LastClockTween + 15);
             }
         }
 
@@ -539,56 +630,60 @@ namespace Simitone.Client.UI.DualScreen
             public override void Draw(UISpriteBatch batch) { }
         }
 
-        /// <summary>A page's name in the row under the family: tap it to show the page; the one showing is underlined.</summary>
-        private class PageTab : UIElement, IPadNavigable
+        /// <summary>
+        /// A Sim's portrait in the family row (the main screen's Sim picker's, with its ring for the one you control),
+        /// and under it the Sim's mood as an arc: a short piece of the same ring, filled from the left and coloured as
+        /// the needs' bars are (greener the better, on red). A mark at its corner shows when one of the Sim's needs
+        /// is nearly out.
+        /// </summary>
+        private class FamilyButton : UIAvatarSelectButton
         {
-            public bool Selected;
-            public Action OnClick;
-            private readonly string Caption;
-            private readonly float TabW, TabH;
-            private readonly TextStyle Style;
-            private bool Down;
+            /// <summary>0 (miserable) to 1.</summary>
+            public float Mood = 0.5f;
+            public bool Critical;
+            /// <summary>The room the name has, in the button's own units.</summary>
+            public float NameWidth = 100;
 
-            public PageTab(string caption, float width, float height)
-            {
-                Caption = caption;
-                TabW = width;
-                TabH = height;
-                Style = TextStyle.DefaultLabel.Clone();
-                Style.Size = 13;
-                ListenForMouse(new Rectangle(0, 0, (int)width, (int)height), (type, state) =>
-                {
-                    if (type == UIMouseEventType.MouseDown) Down = true;
-                    else if (type == UIMouseEventType.MouseOut) Down = false;
-                    else if (type == UIMouseEventType.MouseUp && Down)
-                    {
-                        Down = false;
-                        HITVM.Get().PlaySoundEvent(UISounds.Click);
-                        OnClick?.Invoke();
-                    }
-                });
-            }
+            // the arc: the ring's lowest quarter, drawn larger so it sits outside the ring round the Sim you control
+            private const int ArcTop = 70;      //of the ring's 94 rows
+            private const int ArcInset = 6;     //where the ring's edge is on that row, from either side
+            private const float ArcScale = 1.17f;
 
-            public bool PadFocusable => Visible;
-            public Rectangle PadBounds => new Rectangle(0, 0, (int)TabW, (int)TabH);
-            public bool PadMove(PadDirection direction) => false;
-
-            public void PadActivate()
-            {
-                HITVM.Get().PlaySoundEvent(UISounds.Click);
-                OnClick?.Invoke();
-            }
+            public FamilyButton(Microsoft.Xna.Framework.Graphics.Texture2D icon) : base(icon) { }
 
             public override void Draw(UISpriteBatch batch)
             {
                 if (!Visible) return;
-                Style.Color = UIStyle.Current.Text * (Selected ? 1f : 0.55f);
-                DrawLocalString(batch, Caption, Vector2.Zero, Style, new Rectangle(0, 0, (int)TabW, (int)TabH - 4),
-                    TextAlignment.Center | TextAlignment.Middle);
-                if (Selected)
+                DrawLocalTexture(batch, Texture, null, new Vector2(Texture.Width, Texture.Height) / -2, Vector2.One, new Color(104, 164, 184, 255));
+                if (Icon != null) DrawLocalTexture(batch, Icon, new Vector2(Icon.Width, Icon.Height) / -2);
+                if (Outlined) DrawLocalTexture(batch, Outline, null, new Vector2(Outline.Width, Outline.Height) / -2, Vector2.One, UIStyle.Current.ActiveSelection);
+
+                var mood = MathHelper.Clamp(Mood, 0, 1);
+                var arcAt = new Vector2(-Outline.Width / 2f, ArcTop - Outline.Height / 2f) * ArcScale;
+                var rows = Outline.Height - ArcTop;
+                DrawLocalTexture(batch, Outline, new Rectangle(0, ArcTop, Outline.Width, rows), arcAt, new Vector2(ArcScale), UIValueBar.BackColor(mood));
+                var filled = (int)Math.Round((Outline.Width - ArcInset * 2) * mood);
+                if (filled > 0)
+                    DrawLocalTexture(batch, Outline, new Rectangle(0, ArcTop, ArcInset + filled, rows), arcAt, new Vector2(ArcScale), UIValueBar.FillColor(mood));
+
+                if (Name != null)
                 {
-                    var px = TextureGenerator.GetPxWhite(batch.GraphicsDevice);
-                    DrawLocalTexture(batch, px, null, new Vector2(TabW * 0.2f, TabH - 3), new Vector2(TabW * 0.6f, 3), PadDraw.Accent);
+                    Style.Size = 10;
+                    var size = Style.MeasureString(Name);
+                    //(larger than the main screen's, which isn't drawn at three quarters)
+                    Style.Size = (int)Math.Min(18, Math.Max(12, (NameWidth / Math.Max(1, size.X)) * 10));
+                    var shown = Style.TruncateToWidth(Name, (int)NameWidth);
+                    DrawLocalString(batch, shown, new Vector2(0, Outline.Height / 2f * ArcScale + 12), Style, new Rectangle(0, 0, 1, 1), TextAlignment.Center | TextAlignment.Middle);
+                }
+
+                if (Critical)
+                {
+                    //(the portrait's own disc, small, in the colour of money going out)
+                    const float mark = 0.42f;
+                    var at = new Vector2(Texture.Width * 0.36f, Texture.Height * -0.36f);
+                    DrawLocalTexture(batch, Texture, null, at - new Vector2(Texture.Width, Texture.Height) * mark / 2, new Vector2(mark), UIStyle.Current.NegMoney);
+                    Style.Size = 19;
+                    DrawLocalString(batch, "!", at, Style, new Rectangle(0, 0, 1, 1), TextAlignment.Center | TextAlignment.Middle);
                 }
             }
         }

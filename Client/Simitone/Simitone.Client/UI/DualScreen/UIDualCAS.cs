@@ -113,11 +113,11 @@ namespace Simitone.Client.UI.DualScreen
                     break;
                 case UICASMode.FamilyEdit:
                     Title.Caption = "";
-                    Hint.Caption = "Add Sims with +, and tap one to edit or delete them. Name the family above, then Done. The family stands on the top screen.";
+                    Hint.Caption = DualText.FamilyEditHint;
                     Hint.Y = 125;
                     break;
                 default:
-                    Title.Caption = "Create a Sim";
+                    Title.Caption = DualText.CreateASim;
                     Hint.Caption = "";
                     break;
             }

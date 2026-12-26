@@ -78,7 +78,7 @@ namespace Simitone.Client.UI.Controls
                 Background = Content.Get().CustomUI.Get("int_small_bg.png").Get(GameFacade.GraphicsDevice);
                 if (Active)
                 {
-                    ClickHandler.Region = new Rectangle(-23, -23, 46, 46);
+                    ClickHandler.Region = WaitingRegion;
                     ScaleX = ScaleY = 2f;
                     GameFacade.Screens.Tween.To(this, 0.5f, new Dictionary<string, float>() { { "ScaleX", 1f }, { "ScaleY", 1f } }, TweenQuad.EaseOut);
                 }
@@ -86,9 +86,25 @@ namespace Simitone.Client.UI.Controls
             this.Active = active;
         }
 
+        /// <summary>
+        /// The side of the touch area of an action waiting in the queue: its own circle by default. The second screen
+        /// gives each one its whole place in the row, so none is too small to tap.
+        /// </summary>
+        public int WaitingTouch
+        {
+            get { return _WaitingTouch; }
+            set
+            {
+                _WaitingTouch = value;
+                if (!Active && ClickHandler != null) ClickHandler.Region = WaitingRegion;
+            }
+        }
+        private int _WaitingTouch = 46;
+        private Rectangle WaitingRegion => new Rectangle(-_WaitingTouch / 2, -_WaitingTouch / 2, _WaitingTouch, _WaitingTouch);
+
         public UIInteraction(bool Active)
         {
-            ClickHandler = ListenForMouse(new Rectangle(-23, -23, 46, 46), new UIMouseEvent(MouseEvt));
+            ClickHandler = ListenForMouse(WaitingRegion, new UIMouseEvent(MouseEvt));
             SetActive(Active);
             m_TooltipHandler = UIUtils.GiveTooltip(this);
         }

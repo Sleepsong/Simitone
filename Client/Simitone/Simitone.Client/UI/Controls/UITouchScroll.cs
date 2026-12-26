@@ -277,8 +277,10 @@ namespace Simitone.Client.UI.Controls
                 }
                 else
                 {
-                    DrawLocalTexture(batch, ScrollEdgeL, new Vector2(0, Size.Y / 2 - 64));
-                    DrawLocalTexture(batch, ScrollEdgeR, new Vector2(Size.X - 15, Size.Y / 2 - 64));
+                    //(the glows are 128 high, as most lists are: stretched over one that's taller or shorter)
+                    var stretch = new Vector2(1, Size.Y / 128f);
+                    DrawLocalTexture(batch, ScrollEdgeL, null, new Vector2(0, 0), stretch);
+                    DrawLocalTexture(batch, ScrollEdgeR, null, new Vector2(Size.X - 15, 0), stretch);
                 }
             }
         }

@@ -31,7 +31,15 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
         public UITwoStateButton AllButton;
         public UITwoStateButton FameButton;
 
-        public UIRelationshipSubpanel(TS1GameScreen game) : base(game)
+        /// <summary>A person's cell in the grid, on a panel with an <see cref="UISubpanel.Area"/>.</summary>
+        private Point Cell;
+
+        public UIRelationshipSubpanel(TS1GameScreen game) : this(game, null)
+        {
+        }
+
+        /// <param name="area">The area to lay out for, off the main screen's strip (see <see cref="UISubpanel.Area"/>).</param>
+        public UIRelationshipSubpanel(TS1GameScreen game, Point? area) : base(game, area)
         {
             var ui = Content.Get().CustomUI;
             ScrollView = new UITouchScroll(() => { return Items?.Count ?? 0; }, DisplayProvider);
@@ -57,6 +65,19 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
             FameButton.OnButtonClick += (b) => { ChangeCat(2); };
             Add(FameButton);
 
+            if (Area != null)
+            {
+                // the second screen's page: the buttons in a block on the left, each with room to tap, and the
+                // people in a grid (several rows, a portrait with the name and bars beside it) instead of one row
+                var buttons = new[] { FriendButton, FamButton, AllButton, FameButton };
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    buttons[i].Position = FilterPosition(i);
+                    buttons[i].InflateHitbox(5, 5);
+                }
+                Cell = ArrangeGrid(ScrollView, 118, 62);
+            }
+
             ChangeCat(-1);
         }
 
@@ -71,7 +92,7 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
 
         public UITSContainer DisplayProvider(int index)
         {
-            return new UIRelationshipDisplay(Items[index].Item1, Items[index].Item2, Game.vm);
+            return new UIRelationshipDisplay(Items[index].Item1, Items[index].Item2, Game.vm, (Area != null) ? Cell : (Point?)null);
         }
 
         public override void Update(UpdateState state)
@@ -124,7 +145,18 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
 
         private int NIDF;
         private int NID;
-        public UIRelationshipDisplay(int nidFrom, int nid, VM curVM) : base()
+        /// <summary>Where the portrait's 50 unit background goes (the portrait is centred on it).</summary>
+        private Vector2 IconAt = new Vector2(20, 40);
+
+        public UIRelationshipDisplay(int nidFrom, int nid, VM curVM) : this(nidFrom, nid, curVM, null)
+        {
+        }
+
+        /// <param name="cell">
+        /// Null for the main screen's strip (90 by 128: the name, the portrait under it, then the bars). Otherwise
+        /// the size of a wide cell in the second screen's grid: the portrait on the left, the name and bars beside it.
+        /// </param>
+        public UIRelationshipDisplay(int nidFrom, int nid, VM curVM, Point? cell) : base()
         {
             NameLabel = new UILabel();
             NameLabel.CaptionStyle = NameLabel.CaptionStyle.Clone();
@@ -145,6 +177,22 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
             Bar2.ScaleX = Bar2.ScaleY = 0.5f;
             Bar2.Position = new Vector2(8, 106);
             Add(Bar2);
+
+            if (cell != null)
+            {
+                var size = cell.Value;
+                var textLeft = 58;
+                var textWidth = Math.Max(30, size.X - textLeft - 6);
+                var top = Math.Max(0, (size.Y - 54) / 2);
+                IconAt = new Vector2(4, (size.Y - 50) / 2);
+                NameLabel.MaxLines = 2;
+                NameLabel.Alignment = TextAlignment.Left | TextAlignment.Middle;
+                NameLabel.Position = new Vector2(textLeft, top);
+                NameLabel.Size = new Vector2(textWidth, 28);
+                Bar1.Width = Bar2.Width = textWidth * 2; //(drawn at half size)
+                Bar1.Position = new Vector2(textLeft, top + 31);
+                Bar2.Position = new Vector2(textLeft, top + 43);
+            }
 
             ItemBg = Content.Get().CustomUI.Get("inv_item.png").Get(GameFacade.GraphicsDevice);
 
@@ -181,11 +229,11 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
 
         public override void Draw(UISpriteBatch batch)
         {
-            DrawLocalTexture(batch, ItemBg, null, new Vector2(20, 40), Vector2.One, new Color(104, 164, 184, 255));
+            DrawLocalTexture(batch, ItemBg, null, IconAt, Vector2.One, new Color(104, 164, 184, 255));
 
             if (Item != null)
             {
-                DrawLocalTexture(batch, Item, null, new Vector2(45 + 42 / -2, 65 + 42 / -2), new Vector2(42f / Item.Height, 42f / Item.Height));
+                DrawLocalTexture(batch, Item, null, IconAt + new Vector2(25 + 42 / -2, 25 + 42 / -2), new Vector2(42f / Item.Height, 42f / Item.Height));
             }
 
             base.Draw(batch);
