@@ -217,6 +217,25 @@ instead. An empty file named `secondscreen-activity` in Download/Simitone makes 
 If drawing fails, the log says why, the second screen is left alone until Simitone restarts, and the controls go
 back to the top screen.
 
+### Checking the layouts on a desktop
+
+The desktop builds (Windows, Linux, macOS) can show the controls' screen without a second screen. Start the game
+with `-dualpreview`, and it draws what it would put on the Thor's bottom screen (1240 x 1080) over the bottom right
+corner of its own window; `-dualpreview=1024x768` (any width x height from 320 to 4096) is another size of screen.
+The panel is the device's own, at the device's size and scale, only shown smaller, and the main screen leaves its
+controls out as it does on the device.
+
+- The mouse is the finger: a press that starts on the controls is a touch there, wherever it's dragged, and the
+  game underneath doesn't see it (nor the mouse resting on the controls). A press that starts on the game stays the
+  game's.
+- **F9** makes the controls large in the middle of the window, then hides them, then brings them back to the corner.
+- A controller works as on the device: it's the game's, and reaches the controls with **Y**. Its on-screen pointer
+  can't touch the controls (it can't cross to another screen there either).
+- Options > Second Screen turns it off and on as on the device. Swap Screens does nothing here.
+
+It shows the layouts and what each control does; it doesn't show how a fingertip covers them, or the Thor's
+second display, its touch screen and its Android window, which only the device can.
+
 ### Testing on a phone
 
 Developer options > **Simulate secondary displays** adds a second display that floats over the phone's screen. Or,
@@ -266,6 +285,9 @@ That shows the drawing and layout, but simulated displays don't take touches. To
     changes (it looks at what's built every 20 updates, and not at all while hidden), and draws the Sims and the
     camera's frame over it each time. A touch sets `WorldState.CenterTile` (less the offset the 2D camera gives
     upper floors) and lets go of a followed Sim.
+  - `DualPreviewHost` is the desktop's stand-in for the second screen (`-dualpreview`): an `ISecondScreenHost` that
+    draws the controls' image over the frame in `Present`, and shares the mouse out each update in a
+    `GameThread.NextUpdate` callback, which runs after the mouse is read and before the UI's update.
   - `UIDualOptions` is options mode's part: the main panel's own options (`UIMainPanel.OptionFuncs`) and the list
     of the controller's buttons (the words in `DualText.ControlLines`, the glyphs from `PadDraw`). The pad helper
     runs the deck's navigator for as long as the mode lasts.

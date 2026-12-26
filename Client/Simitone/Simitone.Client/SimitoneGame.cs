@@ -492,6 +492,9 @@ namespace Simitone.Client
                 this.Window.Title = "Simitone";
                 HasUpdated = true;
                 GameFacade.Screens = uiLayer;
+                //-dualpreview: the second screen's controls over a corner of this window (where there's no second screen)
+                if (UI.DualScreen.SecondScreen.Host == null)
+                    UI.DualScreen.SecondScreen.Host = UI.DualScreen.DualPreviewHost.FromArgs(FSOEnvironment.Args);
                 uiLayer.Overlay = new UI.Controls.UIPadOverlay(); //gamepad keyboard, prompts, focus tooltips
                 UI.Model.PadFocusStyle.Install(); //Sims-style focus highlight
                 //SDL stops reading the pad while it thinks the window is in the background, and can get that wrong
