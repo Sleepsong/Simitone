@@ -49,8 +49,18 @@ screens and the bottom screen's window and drawing.
      The picked item's name and price show under the items, with **Back** to go back to the kinds of item, and
      under them its description and what it does for your Sims' needs. With an object picked up off the lot, it
      shows the object's name and what it sells for, with **Sell** and **Put back**; anything in hand can be put back
-     from here. The top screen's own catalog and info panels stay hidden in buy and build mode, so nothing covers
-     the spot where the item goes.
+     from here, and turned: the two round turn buttons (the top screen's own) are beside **Put back**, so a thumb
+     on the bottom screen turns the object while the other places it. The top screen's own catalog and info panels
+     stay hidden in buy and build mode, so nothing covers the spot where the item goes.
+
+     With a build tool out, **Put away** puts it down (as B does), and the tool's two switches are beside it. For
+     floors and wallpaper they're **Whole room** and **Erase**; walls have **Room** (a whole rectangle of walls) and
+     **Erase**; raising and lowering the ground has **Fine** and **Smooth**; levelling it has **Smooth**; grass has
+     **Gentle** and **Bare earth**; water and pools have only **Erase**; roofs have none. They're what the
+     controller's held X and Y and a keyboard's Shift and Ctrl do (the top screen's hints for X and Y use the same
+     names), but a tap turns one on (green) and it stays on until it's tapped again, the tool is put away or
+     another is taken, so nothing has to be held while the lot is worked on. With **Whole room** on, the room the
+     cursor is over is the one shown and filled. If the second screen goes away, they turn off.
 
      **Search**: the magnifier after the categories searches every item for the mode, as you type. The search box
      takes the categories' place, and a keyboard takes the place of the item info, the mode buttons and the wall
@@ -59,10 +69,17 @@ screens and the bottom screen's window and drawing.
      shift, Start or Done to put it away). Each result says which category it's from. Picking one puts the keyboard
      away so you can place it; tap the search box to type again, its x to clear it, and **Close** (or a category)
      to end the search.
-   - **Live**, **Buy**, **Build** and **Options** along the bottom. Buy and Build show their catalog here; Options
-     opens its panel on the top screen, as the mode button does on a phone. Tap the lit one again to go back to
-     Live. In live mode, Live goes back to the needs. Apart from Options, the top screen's panel stays closed,
-     however it was opened, so the top screen shows just the lot.
+   - in options mode: **Save**, **Neighborhood**, **Quit**, **Settings** and **Free Will**, the main panel's own
+     buttons, in a row under a title bar. Save says **Saved** when it has; Free Will says whether it's on. What the
+     others open (the settings, the question before leaving) opens on the top screen, as every dialog does. Under
+     them, **Controls** lists the controller's buttons, a mode at a time (**Any mode**, **Live**, **Buy and
+     build**), drawn as the top screen's button hints are, for the controller in use. Beside its **Back** is a
+     switch for those hints: with the list here they can be turned **Off**, which leaves the top screen to the lot
+     (messages, the name of what the controller is on, and the hints of a menu that's open there, a Sim's choices
+     or the modes, still show). While a dialog is open on the top screen, these buttons wait for it.
+   - **Live**, **Buy**, **Build** and **Options** along the bottom. Each shows its part here. Tap the lit one again
+     to go back to Live. In live mode, Live goes back to the needs. The top screen's panel stays closed in every
+     mode, however it was opened, so the top screen shows just the lot.
 3. The top screen leaves out its own clock, money, cutaway, mode buttons, Sim panels, catalog and action queue
    while the bottom screen shows them. Its touch buttons for placing objects and using build tools (rotate, the
    tool buttons) hide while the controller is in use, and come back when you touch the top screen.
@@ -80,8 +97,10 @@ screens and the bottom screen's window and drawing.
    the page's button, with none queued). There the D-pad moves between everything on the bottom screen (the speed,
    floor and wall buttons, the family, the pages' buttons, what's on the page, the actions and the mode buttons),
    outlined, and A presses it: on the actions, left and right move along them and A cancels one. LT and RT still
-   turn the pages and LB and RB still switch Sims. B (or Y) goes back to the lot. Touching the bottom screen
-   doesn't take the controls away from the game: its window can't take the focus.
+   turn the pages and LB and RB still switch Sims. B (or Y) goes back to the lot. In options mode the controller
+   is on the bottom screen throughout: the D-pad moves, A presses, and B goes back from the list of buttons, then
+   to live mode (the sticks still move the camera). Touching the bottom screen doesn't take the controls away
+   from the game: its window can't take the focus.
 5. In the neighbourhood, the top screen shows just the map, and the bottom screen its name and buttons: **Create a
    family**, **Options**, **Back to the neighborhood** and the other neighbourhoods (Downtown, Vacation Island,
    Studio Town, Magic Town). Pick a house on the map and its panel opens on the bottom screen (Enter Lot or Move
@@ -108,8 +127,8 @@ Behind all of these is Simitone's loading background, dimmed, so the two screens
 Everything tapped is at least 60 UI units on each side: 7 mm on the Thor's bottom screen (1240 x 1080 at 3.92 inches is
 0.117 mm to the unit), and more on any larger screen. Where a picture is smaller than that (the speed buttons, the
 wall views, the pages' icons, a queued action), its touch area is 60 all the same. `DualLayout` holds every position
-and touch area, and `LiveTouchAreas` lists them so they can be checked at any screen size for overlaps and for
-anything too small or off the screen. Two things fall short:
+and touch area, and `LiveTouchAreas`, `OptionsTouchAreas` and `CardTouchAreas` list them so they can be checked at
+any screen size for overlaps and for anything too small or off the screen. Two things fall short:
 
 - the search keyboard's keys are 64 wide but 49 high on the Thor (5.7 mm): the two rows of results above it leave it
   that much;
@@ -121,7 +140,8 @@ screen's own words are in one file, `DualText`; the needs' names come from the g
 categories' and floors' names from the main panel's lists, as the main screen has them.
 
 **Options > Second Screen** (Graphics tab, only on devices with a second screen) turns it off and back on without
-a restart. Off, the bottom screen goes back to whatever was there, and the controls return to the top screen.
+a restart. Off, the bottom screen goes back to whatever was there, and the controls return to the top screen (in
+options mode, the top screen's own Options panel opens).
 
 ## Swap screens and TV mode
 
@@ -207,6 +227,13 @@ That shows the drawing and layout, but simulated displays don't take touches. To
     screen (`SetLayout`) and scaled to fit, and its Back and Accept press the top screen's.
   - In live mode, `UIDualDeck` is a pad scope of its own: `UILotControlPadHelper` runs its navigator while the pad is
     there (Y), its page buttons are pad targets, and its action queue is one target that moves along the actions.
+  - `UIDualOptions` is options mode's part: the main panel's own options (`UIMainPanel.OptionFuncs`) and the list
+    of the controller's buttons (the words in `DualText.ControlLines`, the glyphs from `PadDraw`). The pad helper
+    runs the deck's navigator for as long as the mode lasts.
+  - The build tools' switches set `UILotControl.LatchedModifiers`, which the lot adds to whatever the pad, the
+    keyboard or the top screen's touch buttons hold for the tool. For that, FreeSO's `UIFloorPainter` makes its
+    room fill for where the cursor is now (it used to keep the room Shift first went down on), and says whether
+    its floor can fill a room at all (`FillsRooms`: not water or pools).
   - `UIDualKeyboard` is the bottom screen's keyboard (catalog search, names): the pad keyboard's layout without the
     number row, for touch and the pad.
   - The pad moves between the screens through two hooks in FreeSO's `UIFocusNavigator` (`ToNavSpace` and
@@ -222,7 +249,7 @@ That shows the drawing and layout, but simulated displays don't take touches. To
   - Swapped, it does the same for two surfaces: the game's copied frame on the other display, and the controls on
     the layer over the game's view (see **Swap screens and TV mode**).
 - **Options > Second Screen** is `DualScreen` in `config.ini` (on by default); **Swap Screens** is `DualScreenSwap`
-  (off by default).
+  (off by default); the Controls page's hints switch is `DualScreenHints` (on by default).
 
 `Simitone.Android/tools/second_screen_check.py` runs the same drawing sequence with Mesa's GLES 3 (surfaceless EGL,
 so no screen is needed): `python3 -I second_screen_check.py`. It finds the game context's config by its ID, makes a

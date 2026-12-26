@@ -49,6 +49,89 @@ namespace Simitone.Client.UI.DualScreen
         public static string SellFor(string price) => "Sell it for " + price + ", place it somewhere else, or put it back.";
         public const string ThrowAway = "Throw it away, place it somewhere else, or put it back.";
 
+        /// <summary>What Back's place does with a build tool out (as the pad's B).</summary>
+        public const string PutAway = "Put away";
+        public const string TurnLeft = "Turn it left";
+        public const string TurnRight = "Turn it right";
+        // a build tool's two switches (the pad's held X and Y, a keyboard's Shift and Ctrl): what they do differs by tool
+        public const string WholeRoom = "Whole room";
+        public const string Erase = "Erase";
+        /// <summary>The wall tool's: drag out four walls at once.</summary>
+        public const string Room = "Room";
+        /// <summary>Raising and lowering the ground: in small steps; and keeping the slope around it gentle.</summary>
+        public const string FineSteps = "Fine";
+        public const string Smooth = "Smooth";
+        /// <summary>The grass tool's: a lighter touch; and bare earth in place of grass.</summary>
+        public const string Gentle = "Gentle";
+        public const string BareEarth = "Bare earth";
+
         public const string Back = "Back";
+
+        // ---- options
+        public const string Options = "Options";
+        public const string Controls = "Controls";
+        /// <summary>In place of Save's name for a moment, once it has.</summary>
+        public const string Saved = "Saved";
+        public const string On = "On";
+        public const string Off = "Off";
+        public static string FreeWill(bool on) => "Free Will: " + (on ? On : Off);
+        /// <summary>Beside the switch for the controller's hints on the screen the game is on.</summary>
+        public static string HintsLabel => "Button hints on " + OtherScreen;
+
+        /// <summary>
+        /// One line of the controls list: the controller's button or buttons, by the names UIDualOptions knows (LS, RS,
+        /// DPAD, A, B, X, Y, LB, RB, LT, RT, SELECT, START, L3, R3; A, B, X and Y are the Xbox places, whatever the
+        /// pad calls them), and what they do.
+        /// </summary>
+        public struct ControlLine
+        {
+            public readonly string Buttons;
+            public readonly string Does;
+            public ControlLine(string buttons, string does)
+            {
+                Buttons = buttons;
+                Does = does;
+            }
+        }
+
+        /// <summary>The controls list's parts: what the controller does in any mode, in live mode, and in buy and build.</summary>
+        public static readonly string[] ControlSections = { "Any mode", "Live", "Buy and build" };
+
+        /// <summary>The controller's buttons, a part of the list at a time (see UILotControlPadHelper, which reads them).</summary>
+        public static readonly ControlLine[][] ControlLines =
+        {
+            new[]
+            {
+                new ControlLine("RS", "Zoom, and turn the view"),
+                new ControlLine("SELECT", "Next mode. Hold: choose one"),
+                new ControlLine("START", "Pause, and carry on"),
+                new ControlLine("L3", "Walls: down, cut away, up, roof"),
+                new ControlLine("R3", "Find your Sim"),
+                new ControlLine("LB RB LT RT", "All held: the cheat box"),
+            },
+            new[]
+            {
+                new ControlLine("LS", "Move the cursor (or walk, in direct control)"),
+                new ControlLine("A", "Use what it's on, or go there"),
+                new ControlLine("DPAD", "Up, down: floor. Left, right: speed"),
+                new ControlLine("LB RB", "Previous, next Sim"),
+                new ControlLine("LT RT", "Previous, next page on this screen"),
+                new ControlLine("Y", "To this screen's controls, and back"),
+                new ControlLine("X", "Direct control, and back (3D view)"),
+                new ControlLine("B", "Back, from a menu or from this screen"),
+            },
+            new[]
+            {
+                new ControlLine("LS", "Scroll the lot under the cursor"),
+                new ControlLine("A", "Pick up, place, or use a tool (hold to drag)"),
+                new ControlLine("DPAD", "Up, down: floor"),
+                new ControlLine("LB RB", "Turn what's in hand"),
+                new ControlLine("X", "Copy what it's on. Tool: hold for its first switch"),
+                new ControlLine("Y", "Sell what's in hand. Tool: hold for its second switch"),
+                new ControlLine("B", "Put it back, or put the tool away"),
+                new ControlLine("LT", "To the catalog on this screen (there, Y searches), and back"),
+                new ControlLine("RT", "Next category"),
+            },
+        };
     }
 }

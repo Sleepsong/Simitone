@@ -23,7 +23,8 @@ namespace Simitone.Client.UI.DualScreen
     /// |   Live        Buy         Build       Options      |  Footer
     /// +----------------------------------------------------+
     /// </code>
-    /// In buy and build mode the catalog takes the left column and the middle; the floor and walls stay.
+    /// In buy and build mode the catalog takes the left column and the middle; the floor and walls stay. In options
+    /// mode one panel takes them: Options' buttons, or the list of the controller's buttons.
     /// Pure geometry, kept free of game state so it can be checked on its own (as <c>PadMath</c> is).
     /// </summary>
     public class DualLayout
@@ -172,6 +173,96 @@ namespace Simitone.Client.UI.DualScreen
             return R(at.X + MinTouch * (position - 1) - MinTouch / 2f, at.Y - MinTouch / 2f, MinTouch, MinTouch);
         }
 
+        // ---- buy and build: the catalog (UIDualCatalog), and the card under its items for what's picked or in hand
+
+        public const int CatalogRows = 2;
+        /// <summary>The items' size, of the main screen's: smaller, to leave room for the card.</summary>
+        public const float CatalogItemScale = 0.8f;
+        /// <summary>Where the catalog's items start, under its categories.</summary>
+        public float CatalogItemsTop => MiddleTop + 78;
+        public float CatalogItemsBottom => CatalogItemsTop + 128 * CatalogRows * CatalogItemScale;
+        /// <summary>The card: the item's name, price and description, with its buttons down its right.</summary>
+        public Rectangle ItemCard => R(6, CatalogItemsBottom, Catalog.Width - 12, MiddleBottom - 4 - CatalogItemsBottom);
+
+        public const int CardButtonWidth = 132;
+        /// <summary>One of the card's two buttons, one over the other (Back, or Put back over Sell).</summary>
+        public Rectangle CardButton(int row)
+        {
+            var card = ItemCard;
+            return R(card.Right - 6 - CardButtonWidth, card.Y + 1 + row * (MinTouch + 2), CardButtonWidth, MinTouch);
+        }
+
+        /// <summary>Left of those with an object in hand: turn it left (0), or right (1).</summary>
+        public Rectangle CardTurn(int row)
+        {
+            var button = CardButton(row);
+            return R(button.X - Gutter - MinTouch, button.Y, MinTouch, MinTouch);
+        }
+
+        /// <summary>Left of those with a build tool out: its two switches (whole room over erase, for most).</summary>
+        public Rectangle CardSwitch(int row)
+        {
+            var button = CardButton(row);
+            return R(button.X - Gutter - CardButtonWidth, button.Y, CardButtonWidth, MinTouch);
+        }
+
+        // ---- options mode: one panel, left of the floor and walls, with a title bar as the Sim's page has
+
+        public Rectangle OptionsPanel => R(Gutter, MiddleTop + Gutter, W - RailWidth - 2 * Gutter, MiddleHeight - 2 * Gutter);
+        public Rectangle OptionsTitle => R(OptionsPanel.X, OptionsPanel.Y, OptionsPanel.Width, TitleHeight);
+        public Rectangle OptionsBody => R(OptionsPanel.X, OptionsPanel.Y + TitleHeight, OptionsPanel.Width, Math.Max(0, OptionsPanel.Height - TitleHeight));
+
+        /// <summary>An option: its 75 unit ring over two lines for its name.</summary>
+        public const int OptionHeight = 75 + 6 + 36;
+        private const int OptionsGap = 28;
+        public const int ControlsButtonWidth = 200;
+        private float OptionsTop => OptionsBody.Y + Math.Max(0, (OptionsBody.Height - (OptionHeight + OptionsGap + MinTouch)) / 2f);
+
+        /// <summary>An option's place, of <paramref name="count"/> in a row: all of it is tapped.</summary>
+        public Rectangle Option(int index, int count)
+        {
+            var body = OptionsBody;
+            var pitch = Math.Min(140f, body.Width / (float)Math.Max(1, count));
+            var left = body.X + (body.Width - pitch * count) / 2;
+            return R(left + pitch * index, OptionsTop, pitch, OptionHeight);
+        }
+
+        /// <summary>Under the options: the way to the list of the controller's buttons.</summary>
+        public Rectangle ControlsButton
+        {
+            get
+            {
+                var body = OptionsBody;
+                return R(body.X + (body.Width - ControlsButtonWidth) / 2f, OptionsTop + OptionHeight + OptionsGap, ControlsButtonWidth, MinTouch);
+            }
+        }
+
+        // the controller's buttons: the modes they're for along the top, the list, then Back and the hints' switch
+        private const int ControlsPad = 12, ControlsGap = 6;
+
+        /// <summary>The button for one part of the list, of <paramref name="count"/> across the top.</summary>
+        public Rectangle ControlsTab(int index, int count)
+        {
+            var body = OptionsBody;
+            var width = (body.Width - ControlsPad * 2 - Gutter * (count - 1)) / (float)Math.Max(1, count);
+            return R(body.X + ControlsPad + (width + Gutter) * index, body.Y + ControlsGap, width, MinTouch);
+        }
+
+        public Rectangle ControlsList
+        {
+            get
+            {
+                var body = OptionsBody;
+                var top = body.Y + ControlsGap * 2 + MinTouch;
+                return R(body.X + ControlsPad, top, body.Width - ControlsPad * 2, Math.Max(0, ControlsBack.Y - ControlsGap - top));
+            }
+        }
+
+        public Rectangle ControlsBack => R(OptionsBody.X + ControlsPad, OptionsBody.Bottom - ControlsGap - MinTouch, CardButtonWidth, MinTouch);
+        /// <summary>The switch for the button hints on the game's screen; its name is on its left.</summary>
+        public Rectangle HintsSwitch => R(OptionsBody.Right - ControlsPad - CardButtonWidth, ControlsBack.Y, CardButtonWidth, MinTouch);
+        public Rectangle HintsLabel => R(ControlsBack.Right + Gutter, ControlsBack.Y, Math.Max(0, HintsSwitch.X - Gutter * 2 - ControlsBack.Right), MinTouch);
+
         // ---- footer: the modes
 
         /// <summary>The centre of a mode's button (Live, Buy, Build, Options).</summary>
@@ -201,6 +292,50 @@ namespace Simitone.Client.UI.DualScreen
             for (int i = 0; i < pages; i++) add("page " + i, PageButton(i, pages));
             for (int i = 0; i < sims; i++) add("sim " + i, PortraitTouch(i, sims));
             for (int i = 0; i < actions; i++) add("action " + i, QueueTouch(i));
+            for (int i = 0; i < 4; i++) add("mode " + i, ModeTouch(i));
+            return list;
+        }
+
+        /// <summary>The same for buy and build mode: the card's buttons, with what stays on screen around the catalog.</summary>
+        public List<KeyValuePair<string, Rectangle>> CardTouchAreas(bool tool)
+        {
+            var list = FrameTouchAreas();
+            for (int i = 0; i < 2; i++)
+            {
+                list.Add(new KeyValuePair<string, Rectangle>("card button " + i, CardButton(i)));
+                list.Add(new KeyValuePair<string, Rectangle>((tool ? "switch " : "turn ") + i, tool ? CardSwitch(i) : CardTurn(i)));
+            }
+            return list;
+        }
+
+        /// <summary>The same for options mode: its buttons, or the list of the controller's buttons.</summary>
+        public List<KeyValuePair<string, Rectangle>> OptionsTouchAreas(int options, int tabs, bool controls)
+        {
+            var list = FrameTouchAreas();
+            Action<string, Rectangle> add = (name, rect) => list.Add(new KeyValuePair<string, Rectangle>(name, rect));
+            if (controls)
+            {
+                for (int i = 0; i < tabs; i++) add("tab " + i, ControlsTab(i, tabs));
+                add("back", ControlsBack);
+                add("hints", HintsSwitch);
+            }
+            else
+            {
+                for (int i = 0; i < options; i++) add("option " + i, Option(i, options));
+                add("controls", ControlsButton);
+            }
+            return list;
+        }
+
+        /// <summary>What's tapped in every mode: the speeds, the floor, the walls and the modes.</summary>
+        private List<KeyValuePair<string, Rectangle>> FrameTouchAreas()
+        {
+            var list = new List<KeyValuePair<string, Rectangle>>();
+            Action<string, Rectangle> add = (name, rect) => list.Add(new KeyValuePair<string, Rectangle>(name, rect));
+            for (int i = 0; i < 4; i++) add("speed " + i, SpeedTouch(i));
+            add("floor up", FloorUp);
+            add("floor down", FloorDown);
+            for (int i = 0; i < 4; i++) add("walls " + i, Wall(i));
             for (int i = 0; i < 4; i++) add("mode " + i, ModeTouch(i));
             return list;
         }

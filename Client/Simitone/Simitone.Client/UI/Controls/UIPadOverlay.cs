@@ -89,7 +89,16 @@ namespace Simitone.Client.UI.Controls
             {
                 items = new[] { PadPrompt.Of(PadAction.Confirm, "Select"), PadPrompt.Of(PadAction.Cancel, "Back") };
             }
-            else items = PadPrompts.Current;
+            else
+            {
+                //with the lot's controls on a second screen, the hints can be turned off there (its Controls page lists
+                //the buttons instead), to leave this screen to the lot. A menu that's open here (a Sim's choices, the
+                //modes) keeps its hints: the list doesn't cover those.
+                if (DualScreen.SecondScreen.Active && !GlobalSettings.Default.DualScreenHints
+                    && screen is TS1GameScreen lot && !lot.InNeighbourhood && lot.Frontend != null && lot.ActiveNeighPanel == null
+                    && !(lot.LotControl?.PieMenuOpen ?? false) && !lot.Frontend.MainPanel.ShowingSelect) return;
+                items = PadPrompts.Current;
+            }
             if (items.Length == 0) return;
 
             //measure

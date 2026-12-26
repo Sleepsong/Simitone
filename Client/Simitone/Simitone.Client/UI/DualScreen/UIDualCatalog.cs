@@ -2,6 +2,7 @@ using FSO.Client;
 using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Model;
+using FSO.Client.UI.Panels.LotControls;
 using FSO.Common.Rendering.Framework.IO;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.Content;
@@ -30,7 +31,11 @@ namespace Simitone.Client.UI.DualScreen
     ///   its description and what it does for the Sims' needs. (The main screen's info panel, which shows these on
     ///   one screen, sits over the middle of the lot, where the item is placed: with two screens it stays hidden.)
     /// - with an object picked up off the lot: its name, what it sells for, and Sell and Put back (the main screen's
-    ///   panel for this stays hidden too). Anything in hand can be put back from here.
+    ///   panel for this stays hidden too). Anything in hand can be put back from here, and turned: the main screen's
+    ///   two touch buttons for that are beside Put back, so a thumb here turns it while the other places it.
+    /// - with a build tool out: Put away, and the tool's two switches (for walls, floors and wallpaper: a whole room,
+    ///   and erase). They're the pad's held X and Y and a keyboard's Shift and Ctrl, but stay on once tapped
+    ///   (<see cref="UILotControl.LatchedModifiers"/>), so no button has to be held while the lot is worked on.
     /// - search: the magnifier after the categories searches every item for the mode (the game's own search, which
     ///   shows each result's category). The search box takes the categories' place, and a keyboard on this screen
     ///   (<see cref="UIDualKeyboard"/>) takes the place of the item info and the mode buttons while typing: the
@@ -43,6 +48,7 @@ namespace Simitone.Client.UI.DualScreen
     {
         public readonly UIMainPanelMode Mode;
         private readonly TS1GameScreen Game;
+        private readonly DualLayout Layout;
         private readonly float W;
         private readonly float Top;
         private readonly List<(int id, UICatButton button)> Categories = new List<(int, UICatButton)>();
@@ -62,17 +68,26 @@ namespace Simitone.Client.UI.DualScreen
         private UIBigButton BackButton;
         private UIBigButton PutBackButton;
         private UIBigButton SellButton;
+        private UIBigButton PutAwayButton;
+        private UITwoStateButton TurnLeftButton, TurnRightButton;
+        /// <summary>The build tool's switches: its Shift form (a whole room, for most), then its Ctrl form (erase).</summary>
+        private readonly UIDualSwitch[] Switches = new UIDualSwitch[2];
+        private static readonly UILotControlModifiers[] SwitchFlags = { UILotControlModifiers.SHIFT, UILotControlModifiers.CTRL };
+        private readonly string[] SwitchNames = new string[2];
+        private UICustomLotControl LastTool;
+        /// <summary>The room the buttons left of Back, Put back and Sell take from the text (turning, or the switches).</summary>
+        private float SideWidth;
         /// <summary>How far down the catalog may reach (the mode buttons are below).</summary>
         private readonly float Bottom;
         /// <summary>The whole screen's width: the keyboard has it all (the catalog stops at the floor and walls).</summary>
         private readonly float ScreenW;
-        private const int Rows = 2;
+        private const int Rows = DualLayout.CatalogRows;
         /// <summary>The buttons beside the item's name (Back, Put back, Sell, Close): the game's big button at this scale.</summary>
         private const float ButtonScale = 0.6f;
-        private const int ButtonWidth = 132, ButtonHeight = DualLayout.MinTouch;
-        /// <summary>What the text beside those buttons leaves them.</summary>
-        private float TextWidth => W - 15 - 10 - ButtonWidth - 12;
-        private const float BrowseScale = 0.8f; //the items' size, to leave room for the description
+        private const int ButtonWidth = DualLayout.CardButtonWidth, ButtonHeight = DualLayout.MinTouch;
+        /// <summary>What the buttons beside the text leave it.</summary>
+        private float TextWidth => W - 15 - 10 - ButtonWidth - 12 - SideWidth;
+        private const float BrowseScale = DualLayout.CatalogItemScale; //the items' size, to leave room for the description
         private const int DescLines = 4;
 
         // ---- search
@@ -98,6 +113,7 @@ namespace Simitone.Client.UI.DualScreen
         {
             Game = game;
             Mode = mode;
+            Layout = layout;
             W = layout.Catalog.Width;
             Top = layout.MiddleTop;
             Bottom = layout.MiddleBottom - 4;
@@ -107,7 +123,7 @@ namespace Simitone.Client.UI.DualScreen
             var cats = (mode == UIMainPanelMode.BUILD) ? panel.BuildCategories : panel.BuyCategories;
 
             // a panel behind the picked item's name, description and buttons
-            Add(new UIDualBand(new Rectangle(6, (int)RowsBottom, (int)W - 12, (int)(Bottom - RowsBottom)), 0.8f));
+            Add(new UIDualBand(layout.ItemCard, 0.8f));
 
             // categories: one row, spread over the width, with the search button last. Their rings (75 across) are
             // drawn smaller when there are too many to fit at full size; each has its whole share of the row to be
@@ -175,15 +191,36 @@ namespace Simitone.Client.UI.DualScreen
             AdLabel.Size = new Vector2(TextWidth, 16);
             Add(AdLabel);
 
-            var buttonsLeft = W - 12 - ButtonWidth;
-            BackButton = SmallButton(DualText.Back, new Vector2(buttonsLeft, RowsBottom + 1));
+            var first = new Vector2(layout.CardButton(0).X, layout.CardButton(0).Y);
+            var second = new Vector2(layout.CardButton(1).X, layout.CardButton(1).Y);
+            BackButton = SmallButton(DualText.Back, first);
             BackButton.OnButtonClick += (b) => Browse?.Reset(); //items -> the category's subcategories
 
             // what's in hand: put it back (as B does), or sell an object picked up off the lot (as Y does)
-            PutBackButton = SmallButton(DualText.PutBack, new Vector2(buttonsLeft, RowsBottom + 1));
+            PutBackButton = SmallButton(DualText.PutBack, first);
             PutBackButton.OnButtonClick += (b) => Game.LotControl?.ObjectHolder?.Cancel();
-            SellButton = SmallButton(DualText.Sell, new Vector2(buttonsLeft, RowsBottom + 1 + ButtonHeight + 2));
+            SellButton = SmallButton(DualText.Sell, second);
             SellButton.OnButtonClick += (b) => Game.LotControl?.ObjectHolder?.SellBack(null);
+            // and turn it (as LB and RB do): the main screen's touch buttons for it, here beside Put back
+            TurnLeftButton = TurnButton("touch_rotccw.png", layout.CardTurn(0), -2, DualText.TurnLeft);
+            TurnRightButton = TurnButton("touch_rotcw.png", layout.CardTurn(1), 2, DualText.TurnRight);
+
+            // a build tool: put it away (as B does), and its two switches (the pad's held X and Y), which stay on
+            PutAwayButton = SmallButton(DualText.PutAway, second);
+            PutAwayButton.OnButtonClick += (b) => Game.LotControl?.ReleaseCustomControl();
+            for (int i = 0; i < Switches.Length; i++)
+            {
+                var flag = SwitchFlags[i];
+                var toggle = new UIDualSwitch("", layout.CardSwitch(i), 18);
+                toggle.OnButtonClick += (b) =>
+                {
+                    var control = Game.LotControl;
+                    if (control?.CustomControl != null) control.SetLatchedModifiers(control.LatchedModifiers ^ flag);
+                };
+                toggle.Visible = false;
+                Add(toggle);
+                Switches[i] = toggle;
+            }
 
             // the keyboard, over the item info, the mode buttons and the wall views (last, so it draws on top and gets
             // the touches), the whole screen wide so its keys are as wide as they can be
@@ -212,6 +249,57 @@ namespace Simitone.Client.UI.DualScreen
             return button;
         }
 
+        /// <summary>One of the main screen's round touch buttons for turning what's in hand, at the size of its place.</summary>
+        private UITwoStateButton TurnButton(string image, Rectangle area, int notches, string tooltip)
+        {
+            var button = new UITwoStateButton(Content.Get().CustomUI.Get(image).Get(GameFacade.GraphicsDevice));
+            button.ScaleX = button.ScaleY = area.Height / 75f; //(they're 75 across)
+            button.Position = new Vector2(area.X, area.Y);
+            button.Tooltip = tooltip;
+            button.OnButtonClick += (b) =>
+            {
+                var holder = Game.LotControl?.ObjectHolder;
+                if (holder?.Holding != null) holder.RotateObject(notches);
+            };
+            button.Visible = false;
+            Add(button);
+            return button;
+        }
+
+        /// <summary>
+        /// What a build tool's two switches do, by the tool: its Shift form, then its Ctrl form (null for one it
+        /// hasn't got). Floors and wallpaper fill a whole room, and erase; the others have their own. (The pad's
+        /// hints on the game's screen name its two held buttons from this too.)
+        /// </summary>
+        internal static void NameSwitches(UICustomLotControl tool, string[] names)
+        {
+            names[0] = names[1] = null;
+            if (tool == null || tool is UIRoofer) return;
+            if (tool is UIWallPlacer)
+            {
+                names[0] = DualText.Room;
+                names[1] = DualText.Erase;
+            }
+            else if (tool is UITerrainRaiser)
+            {
+                names[0] = DualText.FineSteps;
+                names[1] = DualText.Smooth;
+            }
+            else if (tool is UITerrainFlatten) names[1] = DualText.Smooth;
+            else if (tool is UIFloorPainter floor && !floor.FillsRooms) names[1] = DualText.Erase; //(water and pools)
+            else if (tool is UIGrassPaint)
+            {
+                names[0] = DualText.Gentle;
+                names[1] = DualText.BareEarth;
+            }
+            else
+            {
+                //(floors and wallpaper; and, as the pad's hints have it, any other tool)
+                names[0] = DualText.WholeRoom;
+                names[1] = DualText.Erase;
+            }
+        }
+
         /// <summary>Opens the category after the open one (the pad's RT), wrapping round.</summary>
         public void NextCategory()
         {
@@ -223,8 +311,8 @@ namespace Simitone.Client.UI.DualScreen
         /// <summary>Whether the pad is moving over this catalog, and its focus is to be shown.</summary>
         private bool PadFocusShown => PadShown && Browse != null && Navigator.Scope == Browse && Navigator.Focused != null;
 
-        private float BrowseTop => Top + 78;
-        private float RowsBottom => BrowseTop + 128 * Rows * BrowseScale;
+        private float BrowseTop => Layout.CatalogItemsTop;
+        private float RowsBottom => Layout.CatalogItemsBottom;
 
         public void SelectCategory(int id)
         {
@@ -450,9 +538,39 @@ namespace Simitone.Client.UI.DualScreen
                 else desc = DualText.ThrowAway;
                 ads = "";
             }
-            if (ItemLabel.Caption != text) ItemLabel.Caption = text;
             //(the keyboard covers these while it shows)
             var info = !KeyboardOpen;
+            // a build tool: its switches, named for it and off to start with (and off again once it's put away)
+            var control = Game.LotControl;
+            var tool = (holding == null) ? control?.CustomControl : null;
+            if (tool != LastTool)
+            {
+                LastTool = tool;
+                control?.SetLatchedModifiers(0);
+                NameSwitches(tool, SwitchNames);
+                for (int i = 0; i < Switches.Length; i++) Switches[i].Caption = SwitchNames[i] ?? "";
+            }
+            var latched = control?.LatchedModifiers ?? 0;
+            var switches = false;
+            for (int i = 0; i < Switches.Length; i++)
+            {
+                Switches[i].Visible = info && tool != null && SwitchNames[i] != null;
+                Switches[i].On = latched.IsSet(SwitchFlags[i]);
+                switches |= SwitchNames[i] != null;
+            }
+            PutAwayButton.Visible = info && tool != null;
+            TurnLeftButton.Visible = TurnRightButton.Visible = info && holding != null;
+            // the text gives up the room those take
+            var side = (holding != null) ? Layout.CardButton(0).X - Layout.CardTurn(0).X
+                : (tool != null && switches) ? Layout.CardButton(0).X - Layout.CardSwitch(0).X : 0;
+            if (side != SideWidth)
+            {
+                SideWidth = side;
+                ItemLabel.Size = new Vector2(TextWidth, 24);
+                AdLabel.Size = new Vector2(TextWidth, 16);
+            }
+
+            if (ItemLabel.Caption != text) ItemLabel.Caption = text;
             ItemLabel.Visible = DescLabel.Visible = AdLabel.Visible = info;
             BackButton.Visible = info && holding == null && browse != null && !browse.ChoosingSub && !Searching;
             PutBackButton.Visible = info && holding != null;
@@ -495,7 +613,7 @@ namespace Simitone.Client.UI.DualScreen
         /// </summary>
         private void ShowDescription(string desc, string ads)
         {
-            var key = desc + "\u0001" + ads;
+            var key = desc + "\u0001" + ads + "\u0001" + TextWidth;
             if (key == DescFor) return;
             DescFor = key;
             var lineHeight = System.Math.Max(1, DescLabel.CaptionStyle.LineHeight);
@@ -523,6 +641,7 @@ namespace Simitone.Client.UI.DualScreen
         {
             Browse?.Kill();
             Browse = null;
+            Game.LotControl?.SetLatchedModifiers(0);
             if (Current == this) Current = null;
             Navigator.Clear();
             Parent?.Remove(this);

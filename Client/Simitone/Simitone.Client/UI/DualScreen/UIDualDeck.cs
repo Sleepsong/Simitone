@@ -28,7 +28,7 @@ namespace Simitone.Client.UI.DualScreen
     /// - along the top, the money and the clock, with the clock's four speed buttons always out;
     /// - down the right, the floor (up, its name, down) and the four wall views, each a button of its own;
     /// - along the bottom, Live, Buy, Build and Options.
-    /// In live (and options) mode, between those:
+    /// In live mode, between those:
     /// - down the left, the controlled Sim's pages by their icons (the main panel's): needs, job, personality,
     ///   relationships and inventory. The pad's LT and RT turn them too. The main screen's panel stays closed;
     /// - the family: tap a Sim to control them (the one you control is ringed). Under each portrait an arc shows
@@ -38,13 +38,16 @@ namespace Simitone.Client.UI.DualScreen
     ///   for this space (see <see cref="UISubpanel.Area"/>);
     /// - the controlled Sim's actions (tap one to cancel it, as on the main screen, which hides its own queue
     ///   unless the controller is using it).
-    /// In buy and build mode, the catalog instead (<see cref="UIDualCatalog"/>), left of the floor and walls.
-    /// Options opens its panel on the main screen (as its mode button does). Tapping the lit mode again goes back to
-    /// Live. From those, Live goes back to live mode; in live mode it goes back to the needs.
-    /// The main screen hides its own copies of these while the second screen shows them (UISimitoneFrontend).
+    /// In buy and build mode, the catalog instead (<see cref="UIDualCatalog"/>), left of the floor and walls; in
+    /// options mode, Options' buttons and the list of the controller's buttons (<see cref="UIDualOptions"/>).
+    /// Tapping the lit mode again goes back to Live. From those, Live goes back to live mode; in live mode it goes
+    /// back to the needs.
+    /// The main screen hides its own copies of these while the second screen shows them, and its panel stays closed
+    /// in every mode (UISimitoneFrontend).
     /// The pad reaches all of this from live mode: Y moves it here (to the actions, or the page's button if there are
     /// none), the d-pad moves between the controls, A presses one, LT and RT still turn the pages, and B or Y goes
-    /// back to the lot (see <see cref="PadUpdate"/>, run by UILotControlPadHelper).
+    /// back to the lot. In options mode the pad is here throughout, and B goes back to live mode (see
+    /// <see cref="PadUpdate"/>, run by UILotControlPadHelper).
     /// </summary>
     public class UIDualDeck : UIContainer, IPadScope
     {
@@ -61,6 +64,8 @@ namespace Simitone.Client.UI.DualScreen
         /// <summary>Live mode's part (the pages' buttons, family, page, actions); hidden while the catalog shows.</summary>
         private UIContainer LiveGroup = new UIContainer();
         private UIDualCatalog Catalog;
+        /// <summary>Options mode's part, made for each visit to the mode (so it opens on the options).</summary>
+        private UIDualOptions Options;
         private UIMoneyPanel Money;
 
         private readonly List<FamilyEntry> Family = new List<FamilyEntry>();
@@ -307,13 +312,27 @@ namespace Simitone.Client.UI.DualScreen
             Queue.ClearPadFocus();
         }
 
-        /// <summary>First the actions, if there are any; otherwise the button of the page showing.</summary>
-        public UIElement PadDefaultFocus => (QueueTarget.PadFocusable) ? (UIElement)QueueTarget : PageButtons[Page];
+        /// <summary>
+        /// First the actions, if there are any; otherwise the button of the page showing. In options mode, the first
+        /// of its buttons.
+        /// </summary>
+        public UIElement PadDefaultFocus
+        {
+            get
+            {
+                if (Options != null) return Options.PadDefaultFocus;
+                return (QueueTarget.PadFocusable) ? (UIElement)QueueTarget : PageButtons[Page];
+            }
+        }
+
+        /// <summary>Options mode shows the list of the controller's buttons (B goes back to the options from it).</summary>
+        public bool OptionsOnControls => Options != null && Options.ShowingControls;
 
         public bool PadCancel()
         {
-            PadExit = true;
             HITVM.Get().PlaySoundEvent(UISounds.Click);
+            if (Options != null && Options.PadBack()) return true; //(from the list to the options)
+            PadExit = true;
             return true;
         }
 
@@ -434,7 +453,19 @@ namespace Simitone.Client.UI.DualScreen
                 Catalog = new UIDualCatalog(Game, mode, Layout);
                 Add(Catalog);
             }
-            LiveGroup.Visible = !catalogMode;
+            // options: its buttons in the same place
+            var optionsMode = mode == UIMainPanelMode.OPTIONS;
+            if (Options != null && !optionsMode)
+            {
+                Remove(Options);
+                Options = null;
+            }
+            if (optionsMode && Options == null)
+            {
+                Options = new UIDualOptions(Game, Layout);
+                Add(Options);
+            }
+            LiveGroup.Visible = !catalogMode && !optionsMode;
             //(the catalog's search keyboard covers the mode buttons and the wall views while it shows)
             var typing = Catalog?.KeyboardOpen ?? false;
             foreach (var holder in TabHolders) holder.Visible = !typing;
@@ -580,18 +611,13 @@ namespace Simitone.Client.UI.DualScreen
                 panel.SetMode(UIMainPanelMode.LIVE);
                 if (panel.PanelActive) panel.Close();
             }
-            else if (mode == UIMainPanelMode.BUY || mode == UIMainPanelMode.BUILD)
+            else
             {
-                // their catalog is on this screen: the lit one again goes back to live mode
+                // buy, build and options: what they show is on this screen (the catalog, or Options' buttons), so the
+                // main screen's panel stays closed. The lit one again goes back to live mode.
                 var back = panel.Mode == mode;
                 if (panel.PanelActive) panel.Close();
                 panel.SetMode(back ? UIMainPanelMode.LIVE : mode);
-            }
-            else
-            {
-                if (!panel.PanelActive) panel.Open();
-                panel.SetMode(mode);
-                if (mode == UIMainPanelMode.LIVE) panel.Switcher_OnCategorySelect(panel.Switcher.ActiveCategory);
             }
             frontend.ModeSwitcher?.EndSwitch(panel.Mode);
         }

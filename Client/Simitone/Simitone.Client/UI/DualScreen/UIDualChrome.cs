@@ -4,6 +4,7 @@ using FSO.Common.Utils;
 using FSO.Content;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Simitone.Client.UI.Controls;
 using Simitone.Client.UI.Model;
 using System;
 
@@ -124,6 +125,54 @@ namespace Simitone.Client.UI.DualScreen
                 DrawLocalTexture(batch, Gradient, null, Vector2.Zero, new Vector2(BarW / Gradient.Width, BarH / Gradient.Height));
             DrawLocalString(batch, Caption ?? "", Vector2.Zero, Style, new Rectangle(12, 0, (int)BarW - 24, (int)BarH),
                 TextAlignment.Left | TextAlignment.Middle);
+        }
+    }
+
+    /// <summary>
+    /// One of the game's big buttons fitted to an area of the second screen. (They're 100 units high: here as high as
+    /// the area, 60 for most, with the caption shrunk with it unless a size is given, in this screen's units.)
+    /// </summary>
+    public class UIDualButton : UIBigButton
+    {
+        public UIDualButton(string caption, Rectangle area, bool green = false, int captionSize = 0) : base(green)
+        {
+            var scale = area.Height / 100f;
+            if (captionSize > 0) CaptionStyle.Size = (int)Math.Round(captionSize / scale);
+            Caption = caption;
+            Width = area.Width / scale;
+            ScaleX = ScaleY = scale;
+            Position = new Vector2(area.X, area.Y);
+        }
+    }
+
+    /// <summary>
+    /// A switch: the big button in the game's two colours, white while it's off and green while it's on.
+    /// </summary>
+    public class UIDualSwitch : UIDualButton
+    {
+        private readonly Texture2D OffTexture, OnTexture;
+        private bool IsOn;
+
+        public UIDualSwitch(string caption, Rectangle area, int captionSize = 0) : base(caption, area, false, captionSize)
+        {
+            OffTexture = Texture;
+            OnTexture = Content.Get().CustomUI.Get("greenbutton.png").Get(GameFacade.GraphicsDevice);
+        }
+
+        public bool On
+        {
+            get { return IsOn; }
+            set
+            {
+                if (IsOn == value) return;
+                IsOn = value;
+                Texture = value ? OnTexture : OffTexture; //(its width was set, so its touch area stays as it is)
+                var colour = value ? UIStyle.Current.GreenBtnTxt : UIStyle.Current.BtnTxt;
+                CaptionStyle.Color = colour;
+                CaptionStyle.HighlightedColor = Color.Lerp(colour, UIStyle.Current.BtnActive, 0.35f);
+                CaptionStyle.SelectedColor = colour;
+                Invalidate();
+            }
         }
     }
 

@@ -47,7 +47,8 @@ namespace Simitone.Client.UI.Panels
     /// the Sim relative to the camera (running at full tilt), the camera follows them, and A opens the menu of the
     /// object or person just in front of them.</item>
     /// </list>
-    /// In Options mode the panel's buttons are navigated directly (B returns to live mode).
+    /// In Options mode the panel's buttons are navigated directly (B returns to live mode). With two screens they're
+    /// on the second screen (UIDualOptions), and the pad is on that screen's controls for as long as the mode lasts.
     ///
     /// In buy and build mode the pad works on the lot or on the catalog:
     /// <list type="bullet">
@@ -131,6 +132,8 @@ namespace Simitone.Client.UI.Panels
         private bool QueueFocus;
         private bool PanelFocus; //live mode: the needs panel has the pad; buy/build: the catalog has it
         private bool DeckFocus; //live mode with two screens: the pad is on the second screen's controls (Y)
+        private bool DeckOptions; //options mode with two screens: the pad is on the second screen's controls throughout
+        private readonly string[] ToolForms = new string[2]; //what X and Y held do with the build tool that's out
 
         /// <summary>The pad is in one of the lot's menus: the mode menu, the tab fan, the action queue, or a panel.</summary>
         public bool InMenu => ModeMenuActive || CategoryMenuActive || QueueFocus || PanelFocus || DeckFocus;
@@ -241,6 +244,8 @@ namespace Simitone.Client.UI.Panels
                 Chords.Reset();
                 EndQueueFocus();
                 ClearNavigators(frontend);
+                //(a dialog one of the second screen's options opened: the press that closes it mustn't also act there)
+                if (DeckOptions) UIDualDeck.Current?.PadEnd();
                 return;
             }
 
@@ -256,6 +261,10 @@ namespace Simitone.Client.UI.Panels
             var panelNav = optionsNav || PanelFocus;
             if (!panelNav) ClearNavigators(frontend);
             if (DeckFocus && (!Master.LiveMode || DualDeck == null)) EndDeckFocus(); //(left live mode, or the second screen went)
+            //Options with two screens: its buttons are on the second screen (this one's panel stays closed)
+            var deckOptions = !Master.LiveMode && panel.Mode == UIMainPanelMode.OPTIONS && !panel.PanelActive && DualDeck != null;
+            if (DeckOptions && !deckOptions) UIDualDeck.Current?.PadEnd();
+            DeckOptions = deckOptions;
 
             var pad = state.Pad;
             var dt = (float)Math.Min(state.Time.ElapsedGameTime.TotalSeconds, 0.1);
@@ -281,7 +290,7 @@ namespace Simitone.Client.UI.Panels
                 Chords.Update(new[] { pad.IsDown(PadAction.ShoulderLeft), pad.IsDown(PadAction.ShoulderRight),
                     pad.IsDown(PadAction.TriggerLeft), pad.IsDown(PadAction.TriggerRight) }, now);
                 if (padInUse) UpdateCamera(pad, dt, screen);
-                HandleSharedButtons(pad, screen, frontend, dpadFree: !panelNav && !DeckFocus);
+                HandleSharedButtons(pad, screen, frontend, dpadFree: !panelNav && !DeckFocus && !deckOptions);
                 if (Chords.Combo) //LB+RB+LT+RT held: the cheat box, as the console games had it
                 {
                     frontend.CheatTextbox.OpenForPad(state);
@@ -303,6 +312,11 @@ namespace Simitone.Client.UI.Panels
             }
             if (optionsNav) PadPrompts.Set(PadPrompt.For(PadStick.DPad, "Move"), PadPrompt.Of(PadAction.Confirm, "Select"),
                 PadPrompt.Of(PadAction.Cancel, "Back to live"));
+            if (deckOptions)
+            {
+                UpdateDeckOptions(state, frontend, padInUse);
+                return;
+            }
 
             if (buildMode)
             {
@@ -479,7 +493,8 @@ namespace Simitone.Client.UI.Panels
             else if (direct) items.Add(PadPrompt.Of(PadAction.FaceLeft, "Cursor"));
             else if (is3D) items.Add(PadPrompt.Of(PadAction.FaceLeft, "Direct control"));
             var deck = DualDeck;
-            items.Add(PadPrompt.Of(PadAction.FaceTop, (deck != null) ? "Controls" : "Actions")); //(with two screens: that screen's)
+            //(with two screens: to that screen's controls. Not "Controls": that's its list of these buttons.)
+            items.Add(PadPrompt.Of(PadAction.FaceTop, (deck != null) ? "Other screen" : "Actions"));
             if (deck != null)
             {
                 //the second screen's pages (needs, job, personality, relationships, inventory)
@@ -657,9 +672,16 @@ namespace Simitone.Client.UI.Panels
             }
             else if (Master.CustomControl != null)
             {
-                PadPrompts.Set(move, PadPrompt.Of(PadAction.Confirm, "Use (hold to drag)"),
-                    PadPrompt.Of(PadAction.FaceLeft, "Whole room (hold)"), PadPrompt.Of(PadAction.FaceTop, "Erase (hold)"),
-                    PadPrompt.Of(PadAction.Cancel, "Put away"));
+                //(X and Y held are the tool's two forms, by the names its card on a second screen gives them)
+                DualScreen.UIDualCatalog.NameSwitches(Master.CustomControl, ToolForms);
+                var use = PadPrompt.Of(PadAction.Confirm, "Use (hold to drag)");
+                var putAway = PadPrompt.Of(PadAction.Cancel, "Put away");
+                var first = PadPrompt.Of(PadAction.FaceLeft, ToolForms[0] + " (hold)");
+                var second = PadPrompt.Of(PadAction.FaceTop, ToolForms[1] + " (hold)");
+                if (ToolForms[0] != null && ToolForms[1] != null) PadPrompts.Set(move, use, first, second, putAway);
+                else if (ToolForms[0] != null) PadPrompts.Set(move, use, first, putAway);
+                else if (ToolForms[1] != null) PadPrompts.Set(move, use, second, putAway);
+                else PadPrompts.Set(move, use, putAway);
             }
             else
             {
@@ -1159,6 +1181,32 @@ namespace Simitone.Client.UI.Panels
             if (!DeckFocus) return;
             DeckFocus = false;
             UIDualDeck.Current?.PadEnd();
+        }
+
+        /// <summary>
+        /// Options mode with two screens: the pad moves between the second screen's controls (Options' buttons first),
+        /// A presses, and B goes back from the list of the controller's buttons, then to live mode.
+        /// </summary>
+        private void UpdateDeckOptions(UpdateState state, UISimitoneFrontend frontend, bool padInUse)
+        {
+            var deck = DualDeck;
+            if (deck == null) return;
+            if (!padInUse)
+            {
+                deck.PadEnd(); //(touch has it: the pad's next press only shows where it is)
+                return;
+            }
+            state.PadCaptured = true;
+            if (!deck.PadUpdate(state))
+            {
+                frontend.SetModeDirect(UIMainPanelMode.LIVE);
+                return;
+            }
+            //(B from the options goes to live mode, where there's a Sim to go back to)
+            if (deck.OptionsOnControls || frontend.ModeAvailable(UIMainPanelMode.LIVE))
+                PadPrompts.Set(PadPrompt.For(PadStick.DPad, "Move"), PadPrompt.Of(PadAction.Confirm, "Select"),
+                    PadPrompt.Of(PadAction.Cancel, deck.OptionsOnControls ? "Back" : "Back to live"));
+            else PadPrompts.Set(PadPrompt.For(PadStick.DPad, "Move"), PadPrompt.Of(PadAction.Confirm, "Select"));
         }
 
         /// <summary>The second screen's live controls, while it shows them: the Sim's pages are there.</summary>

@@ -465,6 +465,21 @@ namespace Simitone.Client.UI.Panels
             else ObjectHolder.MouseUp(state);
         }
 
+        /// <summary>
+        /// The build tool's modifiers switched on from the second screen (its whole room and erase switches: see
+        /// UIDualCatalog), on top of whatever the pad, the keyboard or this screen's touch buttons hold. They stay on
+        /// until they're switched off there.
+        /// </summary>
+        public UILotControlModifiers LatchedModifiers { get; private set; }
+
+        public void SetLatchedModifiers(UILotControlModifiers mods)
+        {
+            var dropped = LatchedModifiers & ~mods;
+            LatchedModifiers = mods;
+            //(touch keeps the tool's modifiers from frame to frame: take out what was switched off)
+            if (CustomControl != null) CustomControl.Modifiers &= ~dropped;
+        }
+
         public void AddModifier(UILotControlModifiers mod)
         {
             if (CustomControl != null)
@@ -1116,17 +1131,23 @@ namespace Simitone.Client.UI.Panels
                     }
                     else
                     {
+                        //(the second screen's switches are the only way to turn these off: without it, they're off)
+                        if (LatchedModifiers != 0 && !DualScreen.SecondScreen.Active) SetLatchedModifiers(0);
                         //the build tools take a position in the world's image (screen pixels, before the 2D zoom);
                         //the pad cursor and the touch centre are in UI units
                         if (PadCursor != null)
                         {
                             CustomControl.MousePosition = UIToWorldPx(PadCursor.Value.ToVector2());
-                            CustomControl.Modifiers = PadModifiers;
+                            CustomControl.Modifiers = PadModifiers | LatchedModifiers;
                         }
-                        else if (FSOEnvironment.SoftwareKeyboard) CustomControl.MousePosition = UIToWorldPx(new Vector2(UIScreen.Current.ScreenWidth / 2, UIScreen.Current.ScreenHeight / 2));
+                        else if (FSOEnvironment.SoftwareKeyboard)
+                        {
+                            CustomControl.MousePosition = UIToWorldPx(new Vector2(UIScreen.Current.ScreenWidth / 2, UIScreen.Current.ScreenHeight / 2));
+                            CustomControl.Modifiers |= LatchedModifiers; //(with the touch buttons', which they set themselves)
+                        }
                         else
                         {
-                            CustomControl.Modifiers = 0;
+                            CustomControl.Modifiers = LatchedModifiers;
                             if (state.CtrlDown) CustomControl.Modifiers |= UILotControlModifiers.CTRL;
                             if (state.ShiftDown) CustomControl.Modifiers |= UILotControlModifiers.SHIFT;
                             CustomControl.MousePosition = state.MouseState.Position;

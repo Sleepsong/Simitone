@@ -282,16 +282,36 @@ namespace Simitone.Client.UI.Panels
                     panel = new UIBuyBrowsePanel(Game, (sbyte)obj, UICatalogMode.Build);
                     break;
                 case UIMainPanelMode.OPTIONS:
-                    panel = new UIButtonSubpanel(Game, new UICatFunc[] {
-                        new UICatFunc(GameFacade.Strings.GetString("145", "3"), "opt_save.png", () => { Game.Save(); }),
-                        new UICatFunc(GameFacade.Strings.GetString("145", "1"), "opt_neigh.png", () => { Game.ReturnToNeighbourhood(); }),
-                        new UICatFunc(GameFacade.Strings.GetString("145", "5"), "opt_quit.png", () => { Game.CloseAttempt(); }),
-                        new UICatFunc("Settings", "opt_settings.png", () => { UIScreen.GlobalShowDialog(new UIOptionsAlert(), true); }),
-                    }, OptionsSpacing);
+                    panel = new UIButtonSubpanel(Game, OptionFuncs(), OptionsSpacing);
                     AddFreeWillToggle(panel);
                     break;
             }
             SetSubpanel(panel);
+        }
+
+        /// <summary>
+        /// Options mode's buttons: each one's name, icon and what it does. (With two screens the second screen shows
+        /// them, from this same list: see UIDualOptions.)
+        /// </summary>
+        public UICatFunc[] OptionFuncs()
+        {
+            return new UICatFunc[] {
+                new UICatFunc(GameFacade.Strings.GetString("145", "3"), "opt_save.png", () => { Game.Save(); }),
+                new UICatFunc(GameFacade.Strings.GetString("145", "1"), "opt_neigh.png", () => { Game.ReturnToNeighbourhood(); }),
+                new UICatFunc(GameFacade.Strings.GetString("145", "5"), "opt_quit.png", () => { Game.CloseAttempt(); }),
+                new UICatFunc("Settings", "opt_settings.png", () => { UIScreen.GlobalShowDialog(new UIOptionsAlert(), true); }),
+            };
+        }
+
+        /// <summary>Free Will's icon (the fifth of Options mode's buttons).</summary>
+        public const string FreeWillIcon = "opt_freewill.png";
+
+        /// <summary>Turns Free Will on or off, and keeps the choice.</summary>
+        public static void ToggleFreeWill()
+        {
+            VM.FreeWillEnabled = !VM.FreeWillEnabled;
+            GlobalSettings.Default.TS1FreeWill = VM.FreeWillEnabled;
+            GlobalSettings.Default.Save();
         }
 
         public UICatalogMode GetLotType(bool music)
@@ -602,12 +622,10 @@ namespace Simitone.Client.UI.Panels
                 label.CaptionStyle.Color = enabled ? UIStyle.Current.Text : UIStyle.Current.NegMoney;
             };
             
-            var toggleButton = new UICatButton(Content.Get().CustomUI.Get("opt_freewill.png").Get(GameFacade.GraphicsDevice));
+            var toggleButton = new UICatButton(Content.Get().CustomUI.Get(FreeWillIcon).Get(GameFacade.GraphicsDevice));
             toggleButton.Position = new Vector2(buttonX - 50, 16);
             toggleButton.OnButtonClick += (btn) => {
-                VM.FreeWillEnabled = !VM.FreeWillEnabled;
-                GlobalSettings.Default.TS1FreeWill = VM.FreeWillEnabled;
-                GlobalSettings.Default.Save();
+                ToggleFreeWill();
                 updateLabel();
             };
             

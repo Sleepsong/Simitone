@@ -237,8 +237,9 @@ namespace Simitone.Client.UI.Panels
         {
             if (!ModeAvailable(mode)) return false;
             MainPanel.SwitchAvatar?.Kill();
-            //with two screens, buy and build mode's catalog is on the second screen: this one's stays closed
-            if (DualScreen.SecondScreen.Active && (mode == UIMainPanelMode.BUY || mode == UIMainPanelMode.BUILD))
+            //with two screens, buy and build mode's catalog and Options' buttons are on the second screen: this one's
+            //panel stays closed
+            if (DualScreen.SecondScreen.Active && mode != UIMainPanelMode.LIVE)
             {
                 if (MainPanel.PanelActive) MainPanel.Close();
             }
@@ -374,16 +375,19 @@ namespace Simitone.Client.UI.Panels
             ModeSwitcher.Visible = !dual || MainPanel.ShowingSelect; //(the pad's mode menu, held Select, is its fan)
             if (!dual)
             {
-                //the second screen was turned off: a panel that was opened empty (see UIMainPanel) gets its contents
+                //the second screen was turned off: a panel that was opened empty (see UIMainPanel) gets its contents,
+                //and Options, whose buttons were over there (the Settings that turn it off are among them), opens here
+                if (!MainPanel.PanelActive && MainPanel.Mode == UIMainPanelMode.OPTIONS && !MainPanel.ShowingSelect)
+                    MainPanel.Open();
                 if (MainPanel.PanelActive && MainPanel.SubPanel == null && !MainPanel.ShowingSelect)
                     MainPanel.Switcher_OnCategorySelect(MainPanel.Switcher.ActiveCategory);
                 return;
             }
-            // the second screen has the Sim's panels (live mode) and the catalog (buy and build): this screen's panel
-            // stays closed, whatever opened it, so only the lot shows here. Options keeps it (its buttons are only
-            // here), and the mode menu's fan opens it while it shows. Closed, it draws nothing, the catalog's info and
-            // picked-up object panels in it included: the second screen shows what they say.
-            if (MainPanel.PanelActive && MainPanel.Mode != UIMainPanelMode.OPTIONS && !MainPanel.ShowingSelect) MainPanel.Close();
+            // the second screen has the Sim's panels (live mode), the catalog (buy and build) and Options' buttons:
+            // this screen's panel stays closed, whatever opened it, so only the lot shows here. (The mode menu's fan
+            // opens it while it shows.) Closed, it draws nothing, the catalog's info and picked-up object panels in
+            // it included: the second screen shows what they say.
+            if (MainPanel.PanelActive && !MainPanel.ShowingSelect) MainPanel.Close();
             Money.Visible = false;
             ExtendPanelBtn.Visible = false;
             if (CutPanel != null)
