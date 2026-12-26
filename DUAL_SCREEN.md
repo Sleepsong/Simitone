@@ -37,6 +37,14 @@ screens and the bottom screen's window and drawing.
      to show it, or turn the pages with the controller's LT and RT. The pages are laid out for this screen: the
      job's skills and the personality in a grid, and relationships and the inventory as a grid of three rows beside
      their filter buttons, scrolling sideways.
+   - after the Sim's pages, a sixth: the **Lot plan** (the build catalog's icon for the house). It shows the floor
+     the top screen is on: its walls as lines (fences fainter, and the walls of the floor below fainter still),
+     its floors as a faint fill, every Sim as a dot (the one you control in the selection's yellow, the family in
+     the panels' green, anyone else white; a Sim on another floor is faint), and a yellow frame round the part of
+     the lot the top screen shows. The plan is turned as the camera is and drawn as the same diamond, so up on the
+     plan is up on the top screen, and the frame is upright. Touch the plan, or slide along it, and the camera goes
+     there. It follows the floor buttons, the camera's turns and what's built. With the 3D camera there's no frame,
+     only a cross where the camera looks.
    - in live mode, in the middle: the family, then the page under a title bar saying whose it is, then the Sim's
      actions (the running one large, then the queued ones; tap one to cancel it). Tap a Sim to control them; the one
      you control is ringed. Under each portrait an arc shows that Sim's mood, filled and coloured as the needs' bars
@@ -106,7 +114,7 @@ screens and the bottom screen's window and drawing.
    A opens a kind or picks an item, which puts it in hand on the lot; B goes back to the kinds of item, then to the
    lot; RT opens the next category; Y searches (B ends the search). The highlighted item's name and price show
    under the items. In live mode LT and RT turn the bottom screen's pages (needs, job, personality, relationships,
-   inventory), and **Y** moves the controller to the bottom screen's controls, starting on the Sim's actions (or
+   inventory, lot plan), and **Y** moves the controller to the bottom screen's controls, starting on the Sim's actions (or
    the page's button, with none queued). There the D-pad moves between everything on the bottom screen (the speed,
    floor and wall buttons, the family, the pages' buttons, what's on the page, the actions and the mode buttons),
    outlined, and A presses it: on the actions, left and right move along them and A cancels one. LT and RT still
@@ -250,6 +258,14 @@ That shows the drawing and layout, but simulated displays don't take touches. To
     screen (`SetLayout`) and scaled to fit, and its Back and Accept press the top screen's.
   - In live mode, `UIDualDeck` is a pad scope of its own: `UILotControlPadHelper` runs its navigator while the pad is
     there (Y), its page buttons are pad targets, and its action queue is one target that moves along the actions.
+  - `UIDualPlan` is the lot plan's page, the deck's own (the last of its pages, after the main panel's).
+    `DualPlan` is its arithmetic and its picture, free of game state: the game's four views
+    (`WorldSpace.GetScreenFromTile`, without its zoom) fitted to the page, and the plan drawn into memory from
+    the floor's walls and floors (`VMArchitecture.Walls` and `Floors`; a tile cut by a slanted wall keeps its two
+    floors with the wall). `UIDualPlan` makes a texture of it, again when the floor, the turn or what's built
+    changes (it looks at what's built every 20 updates, and not at all while hidden), and draws the Sims and the
+    camera's frame over it each time. A touch sets `WorldState.CenterTile` (less the offset the 2D camera gives
+    upper floors) and lets go of a followed Sim.
   - `UIDualOptions` is options mode's part: the main panel's own options (`UIMainPanel.OptionFuncs`) and the list
     of the controller's buttons (the words in `DualText.ControlLines`, the glyphs from `PadDraw`). The pad helper
     runs the deck's navigator for as long as the mode lasts.

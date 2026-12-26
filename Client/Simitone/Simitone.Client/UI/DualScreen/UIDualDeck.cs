@@ -84,6 +84,9 @@ namespace Simitone.Client.UI.DualScreen
         /// <summary>The Sim's page showing: 0 needs, then job, personality, relationships, inventory.</summary>
         public int Page { get; private set; }
         private UISubpanel PagePanel;
+        /// <summary>The last page: the lot's plan (not one of the main panel's; it's the second screen's own).</summary>
+        private readonly int PlanPage;
+        private UIDualPlan Plan;
         private readonly UICatButton[] PageButtons;
         private UIDualTitle Title;
         private string TitleFor;
@@ -171,16 +174,18 @@ namespace Simitone.Client.UI.DualScreen
             LiveGroup.Add(new UIDualBand(Layout.LeftRail, 0.8f));
             var pages = game.Frontend?.MainPanel?.LiveCategories;
             var count = Math.Max(1, Math.Min(DualText.DefaultPageNames.Length, pages?.Count ?? DualText.DefaultPageNames.Length));
-            Names = new string[count];
-            PageButtons = new UICatButton[count];
-            for (int i = 0; i < count; i++)
+            PlanPage = count;
+            Names = new string[count + 1];
+            PageButtons = new UICatButton[count + 1];
+            for (int i = 0; i <= count; i++)
             {
                 var page = i;
-                Names[i] = pages?[i].Name ?? DualText.DefaultPageNames[i];
-                var button = new UICatButton(ui.Get(pages?[i].IconName ?? DefaultPageIcons[i]).Get(gd));
+                //(the plan's button is the build catalog's for the house itself)
+                Names[i] = (i == PlanPage) ? DualText.PlanPage : (pages?[i].Name ?? DualText.DefaultPageNames[i]);
+                var button = new UICatButton(ui.Get((i == PlanPage) ? "cat_build_arch.png" : (pages?[i].IconName ?? DefaultPageIcons[i])).Get(gd));
                 button.Tooltip = Names[i];
                 button.OnButtonClick += (b) => ShowPage(page);
-                Place(button, Layout.PageButton(i, count), 65, 65, DualLayout.PageIconScale);
+                Place(button, Layout.PageButton(i, count + 1), 65, 65, DualLayout.PageIconScale);
                 LiveGroup.Add(button);
                 PageButtons[i] = button;
             }
@@ -338,15 +343,22 @@ namespace Simitone.Client.UI.DualScreen
 
         // ---- the Sim's pages
 
-        /// <summary>Shows one of the Sim's pages (wrapping round): the needs, or one of the game's live panels.</summary>
+        /// <summary>
+        /// Shows one of the pages (wrapping round): the Sim's needs, one of the game's live panels, or the lot's plan.
+        /// </summary>
         public void ShowPage(int page)
         {
             var count = Names.Length;
             page = ((page % count) + count) % count;
-            if (page == Page && (page == 0 || PagePanel != null)) return;
+            if (page == Page && (page == 0 || PagePanel != null || Plan != null)) return;
             Page = page;
             PagePanel?.Kill();
             PagePanel = null;
+            if (Plan != null)
+            {
+                LiveGroup.Remove(Plan);
+                Plan = null;
+            }
             UISubpanel panel = null;
             //the game's panels, laid out for the page's area here (on the main screen they're a strip along the bottom)
             var body = Layout.PageBody;
@@ -364,6 +376,12 @@ namespace Simitone.Client.UI.DualScreen
                 LiveGroup.Add(panel);
                 PagePanel = panel;
             }
+            if (page == PlanPage)
+            {
+                Plan = new UIDualPlan(Game, body.Width, body.Height);
+                Plan.Position = new Vector2(body.X, body.Y);
+                LiveGroup.Add(Plan);
+            }
             for (int i = 0; i < PageButtons.Length; i++) PageButtons[i].Selected = i == page;
             foreach (var label in MotiveLabels) label.Visible = page == 0;
             TitleFor = null;
@@ -378,14 +396,30 @@ namespace Simitone.Client.UI.DualScreen
             HITVM.Get().PlaySoundEvent(UISounds.Click);
         }
 
-        /// <summary>The page's title: whose page it is, and which.</summary>
+        /// <summary>The page's title: whose page it is, and which. The plan's: which floor it's of.</summary>
         private void UpdateTitle()
         {
+            if (Page == PlanPage)
+            {
+                var level = Game.Level;
+                var planKey = "plan/" + level;
+                if (planKey == TitleFor) return;
+                TitleFor = planKey;
+                Title.Caption = DualText.PageTitle(Names[Page], FloorName(level));
+                return;
+            }
             var sim = Game.SelectedAvatar;
             var key = (sim?.ObjectID ?? -1) + "/" + Page;
             if (key == TitleFor) return;
             TitleFor = key;
             Title.Caption = (sim == null) ? DualText.NoSim : DualText.PageTitle(sim.Name, Names[Page]);
+        }
+
+        /// <summary>A floor's name, as the main panel has it.</summary>
+        private string FloorName(int level)
+        {
+            var names = Game.Frontend?.MainPanel?.FloorNames;
+            return (names != null && level >= 1 && level <= names.Length) ? names[level - 1] : level.ToString();
         }
 
         public override void Update(UpdateState state)
@@ -410,8 +444,7 @@ namespace Simitone.Client.UI.DualScreen
             if (level != LastFloor)
             {
                 LastFloor = level;
-                var names = Game.Frontend?.MainPanel?.FloorNames;
-                FloorLabel.Caption = (names != null && level >= 1 && level <= names.Length) ? names[level - 1] : level.ToString();
+                FloorLabel.Caption = FloorName(level);
                 FloorDown.Disabled = level <= 1;
                 FloorUp.Disabled = level >= 5;
             }

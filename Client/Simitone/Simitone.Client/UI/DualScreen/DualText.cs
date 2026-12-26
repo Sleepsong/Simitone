@@ -36,6 +36,8 @@ namespace Simitone.Client.UI.DualScreen
         /// <summary>A page's title: whose it is, and which.</summary>
         public static string PageTitle(string sim, string page) => string.IsNullOrEmpty(sim) ? page : sim + " \u00B7 " + page;
         public const string NoSim = "No Sim selected";
+        /// <summary>The page after the Sim's: the lot's plan.</summary>
+        public const string PlanPage = "Lot plan";
         /// <summary>The wall views, in the game's order (for the pad's label on each).</summary>
         public static readonly string[] WallViews = { "Walls down", "Walls cut away", "Walls up", "Roof" };
         public const string FloorUp = "Up a floor";
