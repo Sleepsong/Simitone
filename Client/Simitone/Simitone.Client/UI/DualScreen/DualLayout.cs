@@ -263,6 +263,56 @@ namespace Simitone.Client.UI.DualScreen
         public Rectangle HintsSwitch => R(OptionsBody.Right - ControlsPad - CardButtonWidth, ControlsBack.Y, CardButtonWidth, MinTouch);
         public Rectangle HintsLabel => R(ControlsBack.Right + Gutter, ControlsBack.Y, Math.Max(0, HintsSwitch.X - Gutter * 2 - ControlsBack.Right), MinTouch);
 
+        // ---- the neighbourhood (UIDualNeighbourhood): its name, the map's buttons in a row, its houses in a list
+
+        public const int NeighTop = 12;
+        public const int NeighTitleHeight = 40;
+        public const int NeighHintHeight = 24;
+        /// <summary>A house in the list: its picture, its name and who lives there.</summary>
+        public const int NeighRowHeight = 68;
+        /// <summary>The map's buttons and their names under them, under the hint.</summary>
+        public const int NeighButtonsHeight = 138;
+        public const float NeighButtonScale = 0.8f;  //of the 96 unit buttons: 77 across
+        public const int NeighListMaxWidth = 720;
+
+        public Rectangle NeighTitle => R(0, NeighTop, W, NeighTitleHeight);
+        public Rectangle NeighHint => R(0, NeighTop + NeighTitleHeight, W, NeighHintHeight);
+        /// <summary>
+        /// The houses: from under the buttons to the bottom, where a thumb scrolls them, in the middle of a wide
+        /// screen. (Under the buttons, so the pad, coming down from the map, reaches the buttons first and doesn't
+        /// have to go through every house for them.)
+        /// </summary>
+        public Rectangle NeighList
+        {
+            get
+            {
+                var width = Math.Min(NeighListMaxWidth, W - 4 * Gutter);
+                var top = NeighHint.Bottom + NeighButtonsHeight;
+                return R((W - width) / 2, top, width, Math.Max(0, H - Gutter - top));
+            }
+        }
+        /// <summary>How far apart the map's buttons are, for this many in the row.</summary>
+        public float NeighButtonPitch(int count) => Math.Min(130, W / Math.Max(4, count));
+        /// <summary>The centre of one of the map's buttons.</summary>
+        public Vector2 NeighButton(int index, int count)
+        {
+            var pitch = NeighButtonPitch(count);
+            return new Vector2(W / 2 + pitch * (index - (count - 1) / 2f), NeighHint.Bottom + Gutter + 48 * NeighButtonScale);
+        }
+        public Rectangle NeighButtonTouch(int index, int count)
+        {
+            var at = NeighButton(index, count);
+            var side = 96 * NeighButtonScale;
+            return R(at.X - side / 2, at.Y - side / 2, side, side);
+        }
+        /// <summary>A button's name, under it (two lines).</summary>
+        public Rectangle NeighButtonName(int index, int count)
+        {
+            var at = NeighButton(index, count);
+            var width = NeighButtonPitch(count) - 8;
+            return R(at.X - width / 2, at.Y + 48 * NeighButtonScale + 6, width, 40);
+        }
+
         // ---- footer: the modes
 
         /// <summary>The centre of a mode's button (Live, Buy, Build, Options).</summary>
@@ -328,6 +378,17 @@ namespace Simitone.Client.UI.DualScreen
         }
 
         /// <summary>What's tapped in every mode: the speeds, the floor, the walls and the modes.</summary>
+        /// <summary>The neighbourhood's: the map's buttons, and the houses that show whole in the list.</summary>
+        public List<KeyValuePair<string, Rectangle>> NeighTouchAreas(int buttons)
+        {
+            var list = new List<KeyValuePair<string, Rectangle>>();
+            for (int i = 0; i < buttons; i++) list.Add(new KeyValuePair<string, Rectangle>("map button " + i, NeighButtonTouch(i, buttons)));
+            var houses = NeighList;
+            for (int i = 0; (i + 1) * NeighRowHeight <= houses.Height; i++)
+                list.Add(new KeyValuePair<string, Rectangle>("house " + i, new Rectangle(houses.X, houses.Y + i * NeighRowHeight, houses.Width, NeighRowHeight)));
+            return list;
+        }
+
         private List<KeyValuePair<string, Rectangle>> FrameTouchAreas()
         {
             var list = new List<KeyValuePair<string, Rectangle>>();

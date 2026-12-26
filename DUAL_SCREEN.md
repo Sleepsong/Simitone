@@ -114,10 +114,16 @@ screens and the bottom screen's window and drawing.
    is on the bottom screen throughout: the D-pad moves, A presses, and B goes back from the list of buttons, then
    to live mode (the sticks still move the camera). Touching the bottom screen doesn't take the controls away
    from the game: its window can't take the focus.
-6. In the neighbourhood, the top screen shows just the map, and the bottom screen its name and buttons: **Create a
-   family**, **Options**, **Back to the neighborhood** and the other neighbourhoods (Downtown, Vacation Island,
-   Studio Town, Magic Town). Pick a house on the map and its panel opens on the bottom screen (Enter Lot or Move
-   In, and More for evicting), with the house in the middle of the map.
+6. In the neighbourhood, the top screen shows just the map, and the bottom screen its name, its buttons in a row
+   (**Create a family**, **Options**, **Back to the neighborhood** and the other neighbourhoods: Downtown,
+   Vacation Island, Studio Town, Magic Town) and, under them, a list of its houses: each with its picture, its
+   name or address, and the family that lives there with what they're worth (or **For sale** and its price, or
+   **Community lot**). Families come first; while a family is moving in, the lots for sale do. Drag the list to
+   scroll it. Pick a house on the map or tap it in the list, and its panel opens on the bottom screen (Enter Lot
+   or Move In, and More for evicting), with the house in the middle of the map. The list and the map keep to the
+   same house: the one under the pointer or the pad on the map lights up in the list and scrolls into view, and
+   the one the pad is on in the list opens up on the map. With the pad, down from the map's lowest house goes to
+   the buttons, and down again to the list.
 7. In Create a Family, the top screen shows just the lot and the Sims, and the bottom screen each step's panel,
    with **Back** and **Accept** (**Move in**, **Done**) under it:
    - choosing a family: the families (tap one to pick it), with **New family** and **Delete** beside them;
@@ -235,6 +241,10 @@ That shows the drawing and layout, but simulated displays don't take touches. To
   - `UISimitoneFrontend` hides the top screen's copies while the second screen is active.
   - `UIDualNeighbourhood` is the neighbourhood's: its buttons press the map's own (`UINeighbourhoodSwitcher`, hidden on
     the top screen), and the house panel (`UIHouseSelectPanel`) is laid out for the bottom screen and opened there.
+    Its list of houses is a `UITouchScroll` over the map's `HouseButtons` (made again when the map changes
+    neighbourhood or a move in starts or ends); a row picks its house with the map's own `SelectHouse`. The
+    neighbourhood's pad navigator tells it where the focus is (`PadFocusChanged`), and it opens the map's house
+    for the row the pad is on with the house button's `SetPadHover`.
   - `UIDualCAS` is Create a Family's: it takes the families, family and Sim panels (`UIFamiliesCASPanel`,
     `UIFamilyCASPanel`, `UISimCASPanel`) from the top screen while it shows, the first two laid out for the bottom
     screen (`SetLayout`) and scaled to fit, and its Back and Accept press the top screen's.

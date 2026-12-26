@@ -314,6 +314,8 @@ namespace Simitone.Client.UI.Screens
             {
                 (previous as UINeighborhoodHouseButton)?.SetPadHover(false);
                 (current as UINeighborhoodHouseButton)?.SetPadHover(true);
+                //(the second screen's list of the houses follows the map, and shows on it what the pad is on there)
+                UIDualNeighbourhood.Current?.PadFocusChanged(current);
             };
             Add(NeighPadNav);
         }

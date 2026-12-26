@@ -405,6 +405,8 @@ namespace Simitone.Client.UI.Panels
         public bool PadFocusable => Visible;
 
         public int House => HouseNumber;
+        /// <summary>The lot's picture, as the map draws it closed (for a list of the houses).</summary>
+        public Texture2D Picture => HouseTex;
         /// <summary>The mouse (or the pad's virtual cursor) is over the lot.</summary>
         public bool MouseHovered => Hovered;
         /// <summary>A family lives here.</summary>
@@ -447,8 +449,8 @@ namespace Simitone.Client.UI.Panels
             if (hover) HITVM.Get().PlaySoundEvent(FSO.Client.UI.Model.UISounds.NeighborhoodRollover);
         }
 
-        /// <summary>"Lot name - Family name" for the gamepad focus tooltip (the street address if the lot has no name).</summary>
-        private static string HouseTitle(int houseNumber)
+        /// <summary>The lot's name (the street address if it has none), or null.</summary>
+        public static string LotName(int houseNumber)
         {
             try
             {
@@ -460,16 +462,35 @@ namespace Simitone.Client.UI.Panels
                     if (int.TryParse(assignment, out var street))
                         name = neigh.StreetNames.Get<STR>(2000).GetString(street - 1).Replace("%s", houseNumber.ToString());
                 }
-                name = name?.Trim().TrimEnd(':').TrimEnd(); //some lot names end in a colon ("Reclaimed Public Beach:")
-                var family = neigh.GetFamilyForHouse((short)houseNumber);
-                var familyName = family?.ChunkParent.Get<FAMs>(family.ChunkID)?.GetString(0);
-                if (!string.IsNullOrEmpty(familyName)) name = string.IsNullOrEmpty(name) ? familyName : name + " - " + familyName;
-                return name;
+                return name?.Trim().TrimEnd(':').TrimEnd(); //some lot names end in a colon ("Reclaimed Public Beach:")
             }
             catch
             {
                 return null; //a missing string isn't worth failing the neighbourhood over
             }
+        }
+
+        /// <summary>The name of the family that lives on the lot, or null.</summary>
+        public static string FamilyName(int houseNumber)
+        {
+            try
+            {
+                var family = Content.Get().Neighborhood.GetFamilyForHouse((short)houseNumber);
+                return family?.ChunkParent.Get<FAMs>(family.ChunkID)?.GetString(0);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>"Lot name - Family name" for the gamepad focus tooltip (the street address if the lot has no name).</summary>
+        private static string HouseTitle(int houseNumber)
+        {
+            var name = LotName(houseNumber);
+            var familyName = FamilyName(houseNumber);
+            if (!string.IsNullOrEmpty(familyName)) name = string.IsNullOrEmpty(name) ? familyName : name + " - " + familyName;
+            return name;
         }
 
         public UINeighborhoodHouseButton(int houseNumber, Action<int> selectionCallback, float scale)

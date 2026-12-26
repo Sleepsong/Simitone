@@ -296,6 +296,9 @@ namespace Simitone.Client.UI.Controls
                 (int)((HighlightedIndex() % RowsUsed) * RowHeight), ItemWidth, (int)RowHeight), new Rectangle(0, 0, (int)Size.X, (int)Size.Y))
             : PadMath.ListItemBounds(HighlightedIndex(), ItemWidth, Scroll, (int)Size.X, (int)Size.Y, VerticalMode);
 
+        /// <summary>The item the pad's frame is round while the list has the focus (-1 for an empty list).</summary>
+        public int PadFocusIndex => (LengthProvider() > 0) ? HighlightedIndex() : -1;
+
         /// <summary>The item the pad has highlighted, or -1 if the pad hasn't moved over this list.</summary>
         public int PadHighlightIndex => (PadIndex >= 0 && LengthProvider() > 0) ? HighlightedIndex() : -1;
 

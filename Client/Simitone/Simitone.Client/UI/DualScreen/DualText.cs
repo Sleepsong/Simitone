@@ -17,8 +17,15 @@ namespace Simitone.Client.UI.DualScreen
 
         // ---- away from a lot
         public const string IdleHint = "On a lot, your Sims' controls show up here.";
-        public static string ChooseHouse => "Choose a house on " + OtherScreen + ".";
-        public static string ChooseLot => "Choose a lot for the family on " + OtherScreen + ".";
+        public static string ChooseHouse => "Choose a house here, or on " + OtherScreen + ".";
+        public static string ChooseLot => "Choose a lot for the family here, or on " + OtherScreen + ".";
+        // the list of houses: what's under a house's name
+        /// <summary>A family's house: who they are and what they're worth (as the house's own panel counts it).</summary>
+        public static string FamilyLine(string family, string worth) => family + " \u00B7 " + worth;
+        public static string ForSale(string price) => "For sale \u00B7 " + price;
+        public const string CommunityLot = "Community lot";
+        /// <summary>A lot the game has no name or address for.</summary>
+        public static string LotNumber(int number) => "Lot " + number;
         public static string FamilyEditHint => "Add Sims with +, and tap one to edit or delete them. Name the family above, then Done. The family stands on "
             + OtherScreen + ".";
         public const string CreateASim = "Create a Sim";
