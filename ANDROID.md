@@ -133,6 +133,9 @@ MonoGame.Framework.DesktopGL is used to compile the engine libraries, but it isn
   - Create-a-Sim: head and body swipes work at any screen density, and the 2D view is scaled up and framed for
     phones.
 - **Content.** Bodies without a texture (they showed grey) are left out of Create-a-Sim. Sims in special rooms are lit.
+- **Whole pixels.** A phone's UI scale is rarely a whole number (1.93 on a 1080-pixel screen). The UI's textures
+  are drawn with both edges on whole pixels (`PixelSnap` in FSO.UI), not only their position. Otherwise controls
+  drawn in pieces (the button hints, the clock, the needs bars, buttons) showed thin lines where the pieces met.
 - **Performance log.** Every 5 seconds the log gets a line with the frame rate, slow frames, garbage collections,
   static redraws and their reasons. Spikes over 100 ms are logged as well.
 

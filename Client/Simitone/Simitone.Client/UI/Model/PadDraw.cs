@@ -58,9 +58,15 @@ namespace Simitone.Client.UI.Model
 
         private static void ForEachSlice(Texture2D tex, int corner, Rectangle dest, float cornerScale, Action<Rectangle, Rectangle> draw)
         {
+            ForEachSlice(tex.Width, tex.Height, corner, dest, cornerScale, draw);
+        }
+
+        /// <summary>The nine pieces of a texture of a size, and where each goes in a rectangle: (from, to) for each.</summary>
+        public static void ForEachSlice(int texWidth, int texHeight, int corner, Rectangle dest, float cornerScale, Action<Rectangle, Rectangle> draw)
+        {
             var dc = (int)Math.Min(corner * cornerScale, Math.Min(dest.Width, dest.Height) / 2f);
-            int[] sx = { 0, corner, tex.Width - corner, tex.Width };
-            int[] sy = { 0, corner, tex.Height - corner, tex.Height };
+            int[] sx = { 0, corner, texWidth - corner, texWidth };
+            int[] sy = { 0, corner, texHeight - corner, texHeight };
             int[] dx = { dest.Left, dest.Left + dc, dest.Right - dc, dest.Right };
             int[] dy = { dest.Top, dest.Top + dc, dest.Bottom - dc, dest.Bottom };
             for (int j = 0; j < 3; j++)
