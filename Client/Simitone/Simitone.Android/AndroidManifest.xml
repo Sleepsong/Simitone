@@ -5,6 +5,8 @@
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-  <application android:label="Simitone" android:largeHeap="true" android:hardwareAccelerated="true"
+  <!-- the icon is Simitone's own (Simitone.Windows/Icon.ico), resized by tools/make_icon.py into Resources/ -->
+  <application android:label="Simitone" android:icon="@mipmap/icon"
+               android:largeHeap="true" android:hardwareAccelerated="true"
                android:requestLegacyExternalStorage="true" />
 </manifest>

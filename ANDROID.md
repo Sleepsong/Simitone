@@ -15,6 +15,11 @@ It has been tested on a Google Pixel 10 Pro running Android 17.
 Saves, `config.ini` and `simitone.log` go in **Download/Simitone**. A copy of the log is also kept in
 `Android/media/com.sleepsong.simitone`.
 
+If Android refuses to install the APK over a Simitone that is already there, uninstall that one first. Android
+won't replace an app with a copy signed by another key (every machine that builds Simitone has its own debug
+key) or with a lower version number. Saves are not lost: they are in Download, not in the app. If it still
+refuses, `adb install` on the APK prints the exact reason.
+
 ### Settings
 
 Open the options dialog from the **...** button on the neighbourhood screen, or from **Options > Settings** on a lot.
@@ -104,6 +109,10 @@ MonoGame.Framework.DesktopGL is used to compile the engine libraries, but it isn
   are trimmed. MonoGame and the engine are kept whole, because they find content readers and settings by name.
 - **One-pass 2D shader.** `Content/iOS/Effects/2DWorldBatchFetch.xnb` is made from FreeSO's phone 2D world shader
   with `tools/make_fetch.py` (see below).
+- **Icon.** `Resources/` holds the launcher icon. It is the desktop icon (`Simitone.Windows/Icon.ico`), resized by
+  `tools/make_icon.py` (needs Pillow): as it is for Android 7, and as an adaptive icon for Android 8 and later,
+  where the launcher cuts its own shape out of the picture set on the colour of its tile. Run the tool again if
+  the desktop icon changes.
 
 ## Phone-specific changes
 
