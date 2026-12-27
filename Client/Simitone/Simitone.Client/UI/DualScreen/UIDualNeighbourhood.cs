@@ -50,6 +50,7 @@ namespace Simitone.Client.UI.DualScreen
         private readonly List<HouseEntry> Houses = new List<HouseEntry>();
         private Dictionary<int, UINeighborhoodHouseButton> HousesFor;
         private bool HousesMovingIn;
+        private int HousesFamilies;
         /// <summary>The house the map has the pointer or the pad on (lit in the list), or -1.</summary>
         private int MapHouse = -1;
         private int MapPadHouse = -1;
@@ -108,13 +109,6 @@ namespace Simitone.Client.UI.DualScreen
             Add(panel);
         }
 
-        /// <summary>The pad's focus moved, on either screen (from the neighbourhood's navigator).</summary>
-        public void PadFocusChanged(UIElement current)
-        {
-            ListHasPad = current == List;
-            MapPadHouse = (current as UINeighborhoodHouseButton)?.House ?? -1;
-        }
-
         public override void Update(UpdateState state)
         {
             var switcher = Game.NeighSwitcher;
@@ -122,6 +116,11 @@ namespace Simitone.Client.UI.DualScreen
             Title.Caption = NeighbourhoodName(switcher?.NeighMode ?? 4);
             Hint.Caption = (Game.MoveInFamily != null) ? DualText.ChooseLot : DualText.ChooseHouse;
             UpdateMirrors(switcher);
+            //(what the pad is on, on either screen: read here, not heard of as it moves, so a page made after it
+            //settled knows too)
+            var focus = Game.NeighPadFocus;
+            ListHasPad = focus != null && focus == List;
+            MapPadHouse = (focus as UINeighborhoodHouseButton)?.House ?? -1;
             UpdateHouses(map);
             //(a house's panel covers the list: it waits under it, out of the pad's way)
             List.Visible = map?.LastHS?.Parent == null;
@@ -227,6 +226,9 @@ namespace Simitone.Client.UI.DualScreen
                 {
                     var neigh = Content.Get().Neighborhood;
                     var family = neigh.GetFamilyForHouse((short)house);
+                    //(who lives there now: the map's button only knows who did when it was made, before an eviction)
+                    Occupied = family != null;
+                    Community = !Occupied && button.Community;
                     if (family != null)
                     {
                         //(what the house's own panel calls the family's worth)
@@ -234,7 +236,7 @@ namespace Simitone.Client.UI.DualScreen
                             "\u00A7" + (family.ValueInArch + family.Budget).ToString("##,#0"));
                     }
                     else if (Community) Line = DualText.CommunityLot;
-                    else Line = DualText.ForSale("\u00A7" + (neigh.GetHouse(house).Get<SIMI>(1)?.PurchaseValue ?? 0).ToString("##,#0"));
+                    else Line = DualText.ForSale("\u00A7" + button.PurchaseValue.ToString("##,#0"));
                 }
                 catch (Exception)
                 {
@@ -250,14 +252,37 @@ namespace Simitone.Client.UI.DualScreen
             }
         }
 
-        /// <summary>The list is made again when the map changes (another neighbourhood) or a move in starts or ends.</summary>
+        /// <summary>Who lives in which of these houses, as one number: it changes when a family is evicted or moves.</summary>
+        private static int FamiliesIn(Dictionary<int, UINeighborhoodHouseButton> buttons)
+        {
+            if (buttons == null) return 0;
+            var result = 17;
+            try
+            {
+                var neigh = Content.Get().Neighborhood;
+                foreach (var house in buttons.Keys)
+                    result = unchecked(result * 31 + house * 7919 + (neigh.GetFamilyForHouse((short)house)?.ChunkID ?? -1));
+            }
+            catch (Exception) { }
+            return result;
+        }
+
+        /// <summary>
+        /// The list is made again when the map changes (another neighbourhood), a move in starts or ends, or a
+        /// house gains or loses its family (an eviction leaves the map as it is).
+        /// </summary>
         private void UpdateHouses(UINeighborhoodSelectionPanel map)
         {
             var buttons = map?.HouseButtons;
             var movingIn = Game.MoveInFamily != null;
-            if (buttons == HousesFor && movingIn == HousesMovingIn) return;
+            var families = FamiliesIn(buttons);
+            if (buttons == HousesFor && movingIn == HousesMovingIn && families == HousesFamilies) return;
+            //(the same map: the house the pad's row had open on it closes, till the new list's row opens its own)
+            if (buttons != null && buttons == HousesFor && ListHouse != MapPadHouse && buttons.TryGetValue(ListHouse, out var open))
+                open.SetPadHover(false);
             HousesFor = buttons;
             HousesMovingIn = movingIn;
+            HousesFamilies = families;
             Houses.Clear();
             if (buttons != null)
             {
@@ -270,7 +295,7 @@ namespace Simitone.Client.UI.DualScreen
             }
             List.Reset();
             List.SetScroll(0);
-            MapHouse = MapPadHouse = ListHouse = -1;
+            MapHouse = ListHouse = -1;
         }
 
         /// <summary>A house was picked here: as a tap on it on the map.</summary>
@@ -337,6 +362,8 @@ namespace Simitone.Client.UI.DualScreen
             private readonly HouseEntry Entry;
             private readonly int RowWidth;
             private readonly TextStyle NameStyle, LineStyle;
+            /// <summary>The name and the line under it, cut to the row's width (once: the list is drawn every frame).</summary>
+            private readonly string NameText, LineText;
             private readonly DualArt Gradient = new DualArt("dialog_title_grad.png");
             private bool Lit;
             /// <summary>How far the row is lit (0 to 1; it sweeps in, as a picked family's does in Create a Family).</summary>
@@ -355,6 +382,9 @@ namespace Simitone.Client.UI.DualScreen
                 LineStyle = TextStyle.DefaultLabel.Clone();
                 LineStyle.Size = 12;
                 LineStyle.Color = entry.Occupied ? UIStyle.Current.SecondaryText : UIStyle.Current.Text * 0.7f;
+                var textWidth = RowWidth - TextLeft - 12;
+                NameText = NameStyle.TruncateToWidth(entry.Name, textWidth);
+                LineText = LineStyle.TruncateToWidth(entry.Line, textWidth);
             }
 
             /// <summary>Tapped, or the pad's A. (Not when the list only makes the row again: it has no parent yet then.)</summary>
@@ -397,9 +427,9 @@ namespace Simitone.Client.UI.DualScreen
                 }
 
                 var textWidth = RowWidth - TextLeft - 12;
-                DrawLocalString(batch, NameStyle.TruncateToWidth(Entry.Name, textWidth), Vector2.Zero, NameStyle,
+                DrawLocalString(batch, NameText, Vector2.Zero, NameStyle,
                     new Rectangle(TextLeft, Gap + 8, textWidth, 24), TextAlignment.Left | TextAlignment.Middle);
-                DrawLocalString(batch, LineStyle.TruncateToWidth(Entry.Line, textWidth), Vector2.Zero, LineStyle,
+                DrawLocalString(batch, LineText, Vector2.Zero, LineStyle,
                     new Rectangle(TextLeft, Gap + 32, textWidth, 20), TextAlignment.Left | TextAlignment.Middle);
             }
         }

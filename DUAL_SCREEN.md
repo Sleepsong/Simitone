@@ -226,8 +226,9 @@ The panel is the device's own, at the device's size and scale, only shown smalle
 controls out as it does on the device.
 
 - The mouse is the finger: a press that starts on the controls is a touch there, wherever it's dragged, and the
-  game underneath doesn't see it (nor the mouse resting on the controls). A press that starts on the game stays the
-  game's.
+  game underneath doesn't see it. While the mouse is over the controls the game is shown a mouse that has left its
+  window: nothing is under it, the lot doesn't scroll, and the wheel doesn't zoom. A press that starts on the game
+  (any button) stays the game's, wherever it's dragged.
 - **F9** makes the controls large in the middle of the window, then hides them, then brings them back to the corner.
 - A controller works as on the device: it's the game's, and reaches the controls with **Y**. Its on-screen pointer
   can't touch the controls (it can't cross to another screen there either).
@@ -269,9 +270,10 @@ That shows the drawing and layout, but simulated displays don't take touches. To
   - `UIDualNeighbourhood` is the neighbourhood's: its buttons press the map's own (`UINeighbourhoodSwitcher`, hidden on
     the top screen), and the house panel (`UIHouseSelectPanel`) is laid out for the bottom screen and opened there.
     Its list of houses is a `UITouchScroll` over the map's `HouseButtons` (made again when the map changes
-    neighbourhood or a move in starts or ends); a row picks its house with the map's own `SelectHouse`. The
-    neighbourhood's pad navigator tells it where the focus is (`PadFocusChanged`), and it opens the map's house
-    for the row the pad is on with the house button's `SetPadHover`.
+    neighbourhood, a move in starts or ends, or a house gains or loses its family: an eviction leaves the map as
+    it is); a row picks its house with the map's own `SelectHouse`. It reads where the pad's focus is from the
+    neighbourhood's pad navigator each update (`TS1GameScreen.NeighPadFocus`), and it opens the map's house for
+    the row the pad is on with the house button's `SetPadHover`.
   - `UIDualCAS` is Create a Family's: it takes the families, family and Sim panels (`UIFamiliesCASPanel`,
     `UIFamilyCASPanel`, `UISimCASPanel`) from the top screen while it shows, the first two laid out for the bottom
     screen (`SetLayout`) and scaled to fit, and its Back and Accept press the top screen's.
@@ -283,8 +285,10 @@ That shows the drawing and layout, but simulated displays don't take touches. To
     the floor's walls and floors (`VMArchitecture.Walls` and `Floors`; a tile cut by a slanted wall keeps its two
     floors with the wall). `UIDualPlan` makes a texture of it, again when the floor, the turn or what's built
     changes (it looks at what's built every 20 updates, and not at all while hidden), and draws the Sims and the
-    camera's frame over it each time. A touch sets `WorldState.CenterTile` (less the offset the 2D camera gives
-    upper floors) and lets go of a followed Sim.
+    camera's frame over it each time. With the 2D camera, `CenterTile` is the ground under the middle of the
+    screen, and what's seen there on an upper floor or raised ground is a place further down it (`Rise`: the
+    height, 2.95 a floor plus the ground's, as `GetScreenFromTile` draws it): the frame is round that place, and
+    a touch sets `CenterTile` to the touched place less the same, and lets go of a followed Sim.
   - `DualPreviewHost` is the desktop's stand-in for the second screen (`-dualpreview`): an `ISecondScreenHost` that
     draws the controls' image over the frame in `Present`, and shares the mouse out each update in a
     `GameThread.NextUpdate` callback, which runs after the mouse is read and before the UI's update.

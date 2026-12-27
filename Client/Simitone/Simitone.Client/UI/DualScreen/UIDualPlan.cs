@@ -246,28 +246,49 @@ namespace Simitone.Client.UI.DualScreen
             if (inHand != null) Sims.Add(inHand.Value); //(last: over the others)
         }
 
-        /// <summary>The offset from the tile in the middle of the lot's screen to the camera's own position (upper floors are drawn higher up the screen).</summary>
-        private static Vector2 FloorOffset(WorldState state, int level)
+        /// <summary>
+        /// How far, in tiles, the tile seen in the middle of the lot's screen is from the camera's own position
+        /// (<c>CenterTile</c>, which is on the ground at no height). Anything with height is drawn further up the
+        /// screen (WorldSpace.GetScreenFromTile), so what's seen in the middle on an upper floor, or on raised
+        /// ground, is a place further down it: a floor is 2.95 high, and the ground's own height is added, as
+        /// World.RestoreTerrainToCenterTile has it. Nothing with the 3D camera, which looks at the place itself.
+        /// </summary>
+        private Vector2 Rise(WorldState state, Vector2 at, int level)
         {
-            if (state.CameraMode != CameraRenderMode._2D || level <= 1) return Vector2.Zero;
-            var space = state.WorldSpace;
-            return space.GetTileFromScreen(new Vector2(0, space.TerrainHeight * (level - 1)));
+            if (state.CameraMode != CameraRenderMode._2D) return Vector2.Zero;
+            var height = (level - 1) * FloorHeight + (Game.vm?.Context?.Blueprint?.InterpAltitude(new Vector3(at, 0)) ?? 0f);
+            return Rise(state.WorldSpace, height);
+        }
+
+        /// <summary>A floor's height, in the units the ground's is in (as World.RestoreTerrainToCenterTile has it).</summary>
+        public const float FloorHeight = 2.95f;
+
+        /// <summary>
+        /// The same, for a height: how far down the screen, in tiles, the place at that height is that's drawn
+        /// where the ground under the camera would be.
+        /// </summary>
+        public static Vector2 Rise(WorldSpace space, float height)
+        {
+            if (height == 0) return Vector2.Zero;
+            return space.GetTileFromScreen(new Vector2(0, height * space.OneUnitDistance * (float)Math.Cos(Math.PI / 6)));
         }
 
         private void UpdateView(World world, int level)
         {
             var state = world.State;
             View = null;
-            var middle = state.CenterTile + FloorOffset(state, level);
+            //(the ground's height is taken where the camera is, then where that lands: near enough on a slope)
+            var middle = state.CenterTile + Rise(state, state.CenterTile, level);
+            middle = state.CenterTile + Rise(state, middle, level);
             Middle = Plan.ToPlan(middle.X, middle.Y);
             if (state.CameraMode != CameraRenderMode._2D) return;
             var space = state.WorldSpace;
             var zoom = world.UseBackbuffer ? Math.Max(0.05f, world.BackbufferScale) : 1f;
             var half = space.WorldPx / (2 * zoom);
             if (half.X <= 0 || half.Y <= 0) return;
-            var centre = space.WorldPx / 2;
-            var from = space.GetTileAtPosWithScroll(centre - half);
-            var to = space.GetTileAtPosWithScroll(centre + half);
+            //(the screen's corners, from its middle: the same floor, so the same distance in tiles as on the ground)
+            var from = middle + space.GetTileFromScreen(-half);
+            var to = middle + space.GetTileFromScreen(half);
             var a = Plan.ToPlan(from.X, from.Y);
             var b = Plan.ToPlan(to.X, to.Y);
             var left = Math.Max(0, Math.Min(a.X, b.X));
@@ -287,7 +308,7 @@ namespace Simitone.Client.UI.DualScreen
             var tile = Plan.ToTileInside(local.X, local.Y);
             var state = world.State;
             state.ScrollAnchor = null; //(the camera lets go of a Sim it was following)
-            state.CenterTile = tile - FloorOffset(state, PlanLevel);
+            state.CenterTile = tile - Rise(state, tile, PlanLevel);
         }
 
         public override void Draw(UISpriteBatch batch)

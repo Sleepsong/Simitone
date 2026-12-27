@@ -79,12 +79,18 @@ namespace Simitone.Client.UI.DualScreen
         private SpriteBatch Batch;
 
         private readonly Queue<(int x, int y, bool down)> Touches = new Queue<(int x, int y, bool down)>();
-        /// <summary>The press under way started on the controls: it's a touch there until it's let go.</summary>
+        /// <summary>
+        /// The mouse is the controls': it's over them with nothing held, or the press under way began on them. (A
+        /// press that began on the game is the game's until every button is up, wherever it's dragged.)
+        /// </summary>
+        private bool Mine;
+        private bool WasHeld;
+        /// <summary>A touch is down on the controls.</summary>
         private bool Touching;
-        private bool WasDown;
         private Point LastTouch;
-        /// <summary>Where the game's own screen last had the mouse: where it stays, for the game, while the mouse is on the controls.</summary>
-        private Point? Parked;
+        /// <summary>The wheel's turns while the mouse was the controls': left out of what the game is shown.</summary>
+        private int WheelKept, LastWheel;
+        private bool WheelKnown;
 
         public DualPreviewHost(int width, int height)
         {
@@ -130,51 +136,50 @@ namespace Simitone.Client.UI.DualScreen
         }
 
         /// <summary>
-        /// Game thread, once the update has read the mouse and before the UI sees it: a press that starts on the
-        /// controls becomes touches there, and the game's own screen is shown the mouse where it last had it, up.
-        /// A press that starts on the game stays the game's, wherever it's dragged. (The pad's pointer is the
-        /// game's alone: it can't reach another screen.)
+        /// Game thread, once the update has read the mouse and before the UI sees it. While the mouse is the
+        /// controls', its left button is a touch on them, and the game's own screen is shown a mouse that has left
+        /// it: off the window (so nothing is under it, and the lot doesn't scroll as it does for a mouse at its
+        /// edge), with every button up and the wheel still. (The pad's pointer is the game's alone: it can't reach
+        /// another screen.)
         /// </summary>
         private void ShareMouse(UpdateState state)
         {
             if (state.NewKeys.Contains(Keys.F9)) Mode = (Mode + 1) % 3;
             var area = Area();
             var mouse = state.MouseState;
-            var down = mouse.LeftButton == ButtonState.Pressed;
-            if (area.IsEmpty || state.LastInputDevice == InputDevice.GamePad)
-            {
-                if (Touching) Touches.Enqueue((LastTouch.X, LastTouch.Y, false));
-                Touching = false;
-                WasDown = down;
-                Parked = null;
-                return;
-            }
-            var inside = area.Contains(mouse.Position);
-            if (down && !WasDown) Touching = inside;
-            if (Touching)
-            {
-                if (down)
-                {
-                    LastTouch = ToControls(area, mouse.Position, W, H);
-                    Touches.Enqueue((LastTouch.X, LastTouch.Y, true));
-                }
-                else
-                {
-                    Touches.Enqueue((LastTouch.X, LastTouch.Y, false));
-                    Touching = false;
-                }
-            }
-            WasDown = down;
+            var left = mouse.LeftButton == ButtonState.Pressed;
+            var held = left || mouse.RightButton == ButtonState.Pressed || mouse.MiddleButton == ButtonState.Pressed
+                || mouse.XButton1 == ButtonState.Pressed || mouse.XButton2 == ButtonState.Pressed;
+            //(a press under way stays with the screen it began on, even if the controls are hidden under it)
+            if (!(held && WasHeld))
+                Mine = !area.IsEmpty && state.LastInputDevice != InputDevice.GamePad && area.Contains(mouse.Position);
+            WasHeld = held;
 
-            if (Touching || (inside && !down))
+            if (WheelKnown && Mine) WheelKept += mouse.ScrollWheelValue - LastWheel;
+            LastWheel = mouse.ScrollWheelValue;
+            WheelKnown = true;
+
+            if (Mine && left && !area.IsEmpty)
             {
-                var at = Parked ?? new Point(area.Left - 4, area.Top - 4);
-                var shown = new MouseState(at.X, at.Y, mouse.ScrollWheelValue, ButtonState.Released, ButtonState.Released,
-                    ButtonState.Released, ButtonState.Released, ButtonState.Released, mouse.HorizontalScrollWheelValue);
-                state.MouseState = shown;
-                if (state.MouseStates.Count > 0) state.MouseStates[0].MouseState = shown;
+                LastTouch = ToControls(area, mouse.Position, W, H);
+                Touches.Enqueue((LastTouch.X, LastTouch.Y, true));
+                Touching = true;
             }
-            else if (!inside) Parked = mouse.Position;
+            else if (Touching)
+            {
+                Touches.Enqueue((LastTouch.X, LastTouch.Y, false));
+                Touching = false;
+            }
+
+            if (!Mine && WheelKept == 0) return;
+            var wheel = mouse.ScrollWheelValue - WheelKept;
+            var shown = Mine
+                ? new MouseState(-1, -1, wheel, ButtonState.Released, ButtonState.Released, ButtonState.Released,
+                    ButtonState.Released, ButtonState.Released, mouse.HorizontalScrollWheelValue)
+                : new MouseState(mouse.X, mouse.Y, wheel, mouse.LeftButton, mouse.MiddleButton, mouse.RightButton,
+                    mouse.XButton1, mouse.XButton2, mouse.HorizontalScrollWheelValue);
+            state.MouseState = shown;
+            if (state.MouseStates.Count > 0) state.MouseStates[0].MouseState = shown;
         }
 
         /// <summary>Game thread, after the frame is drawn: the controls' image goes over it, in its place in the window.</summary>

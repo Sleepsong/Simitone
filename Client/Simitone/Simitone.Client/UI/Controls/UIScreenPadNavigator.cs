@@ -27,6 +27,8 @@ namespace Simitone.Client.UI.Controls
         /// <summary>Focus moved: (previous, current); either may be null.</summary>
         public event Action<UIElement, UIElement> FocusChanged;
         private UIElement LastFocused;
+        /// <summary>What the pad is on, as last reported by <see cref="FocusChanged"/>; null while this navigator stands down.</summary>
+        public UIElement CurrentFocus => LastFocused;
 
         public UIScreenPadNavigator(Func<UIElement> scopeProvider)
         {

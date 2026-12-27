@@ -411,6 +411,8 @@ namespace Simitone.Client.UI.Panels
         public bool MouseHovered => Hovered;
         /// <summary>A family lives here.</summary>
         public readonly bool Occupied;
+        /// <summary>What the lot costs to buy, as its file has it (read once here, with its pictures).</summary>
+        public readonly int PurchaseValue;
         /// <summary>A community lot (downtown, vacation, studio town...), as the house panel decides it.</summary>
         public readonly bool Community;
 
@@ -511,6 +513,7 @@ namespace Simitone.Client.UI.Panels
             if (houseNumber == 71) { }
             AlphaTime = 0;
             var house = Content.Get().Neighborhood.GetHouse(houseNumber);
+            try { PurchaseValue = house.Get<SIMI>(1)?.PurchaseValue ?? 0; } catch { } //(only for the second screen's list)
             HouseTex = house.Get<BMP>(513)?.GetTexture(GameFacade.GraphicsDevice);
             if (HouseTex != null) {
                 HouseOpenTex = house.Get<BMP>(512).GetTexture(GameFacade.GraphicsDevice);

@@ -68,6 +68,8 @@ namespace Simitone.Client.UI.Screens
         /// <summary>The neighbourhood map's buttons (hidden while the second screen shows them).</summary>
         public UINeighbourhoodSwitcher NeighSwitcher;
         private UIScreenPadNavigator NeighPadNav; //gamepad on the neighbourhood map and house panel
+        /// <summary>What the pad is on in the neighbourhood, on either screen (the second screen's list of houses follows it); null if nothing.</summary>
+        public UIElement NeighPadFocus => NeighPadNav?.CurrentFocus;
 
         /// <summary>Showing the neighbourhood map (rather than a lot).</summary>
         public bool InNeighbourhood => TS1NeighPanel != null && GetChildren().Contains(TS1NeighPanel);
@@ -314,8 +316,6 @@ namespace Simitone.Client.UI.Screens
             {
                 (previous as UINeighborhoodHouseButton)?.SetPadHover(false);
                 (current as UINeighborhoodHouseButton)?.SetPadHover(true);
-                //(the second screen's list of the houses follows the map, and shows on it what the pad is on there)
-                UIDualNeighbourhood.Current?.PadFocusChanged(current);
             };
             Add(NeighPadNav);
         }
