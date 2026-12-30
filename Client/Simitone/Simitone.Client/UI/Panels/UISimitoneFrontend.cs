@@ -237,7 +237,7 @@ namespace Simitone.Client.UI.Panels
         public override void Update(UpdateState state)
         {
             // Only switch Sims with Space if no text input has focus
-            if (state.NewKeys.Contains(Keys.Space) && state.InputManager.GetFocus() == null)
+            if (state.NewKeys.Contains(Keys.Space) && !UITyping.Active(state))
             {
                 var selected = Game.LotControl.ActiveEntity;
                 var familyMembers = Game.vm.Context.ObjectQueries.Avatars.Where(x =>

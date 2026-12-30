@@ -351,7 +351,7 @@ namespace Simitone.Client.UI.Panels.Desktop
 
             //KEY SHORTCUTS
             var keys = state.NewKeys;
-            var nofocus = state.InputManager.GetFocus() == null; // Only process shortcuts when no text input has focus
+            var nofocus = !UITyping.Active(state); // Only process shortcuts when no text input has focus
             if (Game.InLot)
             {
                 if (nofocus && keys.Contains(Keys.F1) && !LiveButton.Disabled) OnModeClick?.Invoke(UIMainPanelMode.LIVE);

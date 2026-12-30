@@ -86,7 +86,7 @@ namespace Simitone.Client.UI.Controls
             var focus = state.InputManager.GetFocus();
             if (Box == null)
             {
-                if (focus == null && state.NewKeys.Contains(Keys.T) && !state.CtrlDown) OpenBox(state);
+                if (!UITyping.Active(state) && state.NewKeys.Contains(Keys.T) && !state.CtrlDown) OpenBox(state);
             }
             else if (focus != Box || state.NewKeys.Contains(Keys.Escape))
             {

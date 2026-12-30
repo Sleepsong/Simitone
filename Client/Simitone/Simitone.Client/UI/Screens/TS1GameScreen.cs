@@ -866,7 +866,7 @@ namespace Simitone.Client.UI.Screens
             GameFacade.Game.IsMouseVisible = Visible;
             TestMode.Update(this);
 
-            var nofocus = state.InputManager.GetFocus() == null;
+            var nofocus = !UITyping.Active(state);
             if (nofocus && state.NewKeys.Contains(Keys.D1)) ChooseSpeed(1);
             if (nofocus && state.NewKeys.Contains(Keys.D2)) ChooseSpeed(2);
             if (nofocus && state.NewKeys.Contains(Keys.D3)) ChooseSpeed(3);

@@ -26,6 +26,7 @@ using FSO.Client.UI.Controls;
 using FSO.Common.Rendering.Framework;
 using FSO.Content;
 using FSO.Client;
+using Simitone.Client.UI.Controls;
 using Simitone.Client.Network.Coop;
 using Simitone.Client.Utils;
 
@@ -392,7 +393,7 @@ namespace Simitone.Client.UI.Panels
             if (Holding != null)
             {
                 if (Roommate) cur = CursorType.SimsPlace;
-                if (state.KeyboardState.IsKeyDown(Keys.Delete) && state.InputManager.GetFocus() == null)
+                if (state.KeyboardState.IsKeyDown(Keys.Delete) && !UITyping.Active(state))
                 {
                     SellBack(null);
                 }
