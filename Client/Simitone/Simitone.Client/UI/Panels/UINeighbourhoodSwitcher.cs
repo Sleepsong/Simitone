@@ -60,6 +60,12 @@ namespace Simitone.Client.UI.Panels
             SetMode(mode, MoveInMode);
         }
 
+        public override void GameResized()
+        {
+            base.GameResized();
+            LayBtns(); //the ones on the right follow the edge of the window
+        }
+
         private void LayBtns()
         {
             int i = 0;

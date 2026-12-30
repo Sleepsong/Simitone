@@ -152,6 +152,14 @@ namespace Simitone.Client.UI.Panels
         public override void GameResized()
         {
             UpdatePosition();
+            if (LastHS?.Parent != null)
+            {
+                //a house's details are laid out for the size the window had when they opened
+                var house = LastHS.HouseID;
+                LastHS.Parent.Remove(LastHS);
+                LastHS = null;
+                OpenHouse(house);
+            }
         }
 
         private Texture2D texture;

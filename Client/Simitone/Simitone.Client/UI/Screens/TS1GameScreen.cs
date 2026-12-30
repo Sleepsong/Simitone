@@ -674,6 +674,7 @@ namespace Simitone.Client.UI.Screens
         {
             base.GameResized();
             Bg.Position = (new Vector2(ScreenWidth, ScreenHeight)) / 2;
+            foreach (var label in CoopStatusLabels) label.Size = new Vector2(ScreenWidth, label.Size.Y); //stays centred
             World?.GameResized();
         }
 
