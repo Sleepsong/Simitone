@@ -164,7 +164,7 @@ namespace Simitone.Client.UI.Panels
                 ((addresses.Count == 0) ? "this computer's address" : (addresses.Count == 1) ? addresses[0] : "one of " + string.Join(", ", addresses)) + ".\n" +
                 "Over the internet they need your public address instead, and your router has to pass port " + host.Port + " on to this computer.\n\n" +
                 ((host.Password == "") ? "There is no password: anyone who can reach this computer can join." : "The password is: " + host.Password) + "\n" +
-                (CoopOptions.GuestsControlSpeed ? "Guests can pause the game and change its speed." : "Guests can pause the game, but only you can change its speed.");
+                "Everyone can pause the game and change its speed. Right-click a speed button to lock the game to that speed, and again to unlock it.";
             Present(new UIAlertOptions()
             {
                 Title = "Co-op",
@@ -173,11 +173,6 @@ namespace Simitone.Client.UI.Panels
                 Buttons = new UIAlertButton[]
                 {
                     Button(UIAlertButtonType.OK, "Keep Hosting", null),
-                    Button(UIAlertButtonType.Yes, CoopOptions.GuestsControlSpeed ? "Guests: Pause Only" : "Guests: Any Speed", () =>
-                    {
-                        CoopOptions.GuestsControlSpeed = !CoopOptions.GuestsControlSpeed;
-                        ShowHosting();
-                    }),
                     Button(UIAlertButtonType.No, "Password", () => AskPassword(ShowHosting)),
                     Button(UIAlertButtonType.Cancel, "Stop Hosting", CoopManager.StopHosting)
                 }

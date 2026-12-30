@@ -612,7 +612,8 @@ namespace Simitone.Client.UI.Screens
         /// <summary>
         /// The player a question or message is for, or 0 if it is for everyone. News of a Sim's job is for whoever plays
         /// them. What only one player can answer (something to type, or pick from a list) is for whoever controls the Sim it is
-        /// about, or the host if nobody does. Everything else is for everyone.
+        /// about, or the host if nobody does. A choice that comes up in something a player had their Sim do is for that player.
+        /// Everything else is for everyone.
         /// </summary>
         public uint DialogPlayer(VMDialogInfo info)
         {
@@ -698,8 +699,20 @@ namespace Simitone.Client.UI.Screens
         private int SpeedBeforeAutoFastForward;
         private bool AutoFastForwardDeclined; // the user changed speed while everyone was away or asleep
 
-        /// <summary>Running at ultra speed by itself (auto fast-forward): the speed 3 button flashes, as in TS1.</summary>
-        public bool UltraSpeed => AutoFastForward && vm?.SpeedMultiplier == 10;
+        /// <summary>How fast ultra speed is. Speed 3 is 10.</summary>
+        public const int UltraMultiplier = 25;
+
+        /// <summary>
+        /// Running at ultra speed by itself (auto fast-forward): the speed 3 button flashes, as in TS1. Guests get the
+        /// speed from the host, so it flashes for them too.
+        /// </summary>
+        public bool UltraSpeed => vm?.SpeedMultiplier == UltraMultiplier;
+
+        /// <summary>The speed on the clock (0 pause, 1-3) that a speed multiplier belongs to.</summary>
+        public static int ClockSpeed(int multiplier)
+        {
+            return (multiplier <= 0) ? 0 : (multiplier < 3) ? 1 : (multiplier < 10) ? 2 : 3;
+        }
 
         /// <summary>Whether a flashing button is lit now (twice a second, half the time).</summary>
         public static bool FlashOn => (Environment.TickCount / 500) % 2 == 0;
@@ -736,23 +749,31 @@ namespace Simitone.Client.UI.Screens
             if (!AutoFastForward)
             {
                 // only while running: never override pause (0), menus (-1) or speed changes the user made
-                if (!present && !AutoFastForwardDeclined && vm.SpeedMultiplier > 0 && vm.SpeedMultiplier != 10)
+                var locked = CoopManager.SpeedLock != 0 && CoopManager.SpeedLock != 3;
+                if (!present && !AutoFastForwardDeclined && !locked && vm.SpeedMultiplier > 0)
                 {
-                    SpeedBeforeAutoFastForward = vm.SpeedMultiplier;
-                    ChangeSpeedTo(3);
+                    SpeedBeforeAutoFastForward = ClockSpeed(vm.SpeedMultiplier);
+                    StartUltraSpeed();
                     AutoFastForward = true;
                 }
             }
-            else if (vm.SpeedMultiplier > 0 && vm.SpeedMultiplier != 10)
+            else if (vm.SpeedMultiplier > 0 && vm.SpeedMultiplier < 10)
             {
                 AutoFastForward = false; // the user picked a speed themselves; leave it until someone is home and awake
                 AutoFastForwardDeclined = true;
             }
-            else if (present && vm.SpeedMultiplier == 10)
+            else if (present && vm.SpeedMultiplier > 0)
             {
-                ChangeSpeedTo((SpeedBeforeAutoFastForward == 3) ? 2 : 1);
+                ChangeSpeedTo(SpeedBeforeAutoFastForward);
                 AutoFastForward = false;
             }
+            else if (vm.SpeedMultiplier == 10) StartUltraSpeed(); // speed 3, picked again or after a pause
+        }
+
+        private void StartUltraSpeed()
+        {
+            ChangeSpeedTo(3); // with its sound, if it was slower
+            if (vm.SpeedMultiplier == 10) vm.SpeedMultiplier = UltraMultiplier;
         }
 
         /// <summary>The player picked a speed (0 pause, 1-3 as on the clock).</summary>
@@ -780,7 +801,7 @@ namespace Simitone.Client.UI.Screens
             }
             if (vm.SpeedMultiplier == -1) return;
 
-            switch (vm.SpeedMultiplier)
+            switch (Math.Min(vm.SpeedMultiplier, 10))
             {
                 case 0:
                     switch (speed)

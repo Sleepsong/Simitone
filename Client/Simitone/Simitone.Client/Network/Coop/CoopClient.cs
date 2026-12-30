@@ -405,6 +405,9 @@ namespace Simitone.Client.Network.Coop
                     case CoopFrameKind.Weather:
                         if (PlayerID != 0) CoopManager.GuestWeather(frame.Data);
                         break;
+                    case CoopFrameKind.SpeedLock:
+                        if (PlayerID != 0) CoopManager.GuestSpeedLock(frame.Data);
+                        break;
                     case CoopFrameKind.Cas:
                         if (PlayerID != 0 && frame.Data.Length >= 4)
                         {

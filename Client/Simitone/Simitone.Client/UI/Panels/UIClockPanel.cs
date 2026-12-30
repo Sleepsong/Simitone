@@ -37,16 +37,6 @@ namespace Simitone.Client.UI.Panels
 
         public UIMouseEventRef MouseEvent;
 
-        public static Dictionary<int, int> RemapSpeed = new Dictionary<int, int>()
-        {
-            {0, 4}, //pause
-            {1, 1}, //1 speed
-            {3, 2}, //2 speed
-            {10, 3}, //3 speed
-        };
-
-        public static Dictionary<int, int> ReverseRemap = RemapSpeed.ToDictionary(x => x.Value, x => x.Key);
-
         public UIButton[] Btns;
 
         public bool Expand;
@@ -137,7 +127,8 @@ namespace Simitone.Client.UI.Panels
 
             MouseEvent.Region = OuterBg.GetBounds();
             
-            var speed = RemapSpeed[Math.Max(0, VM.SpeedMultiplier)];
+            var speed = TS1GameScreen.ClockSpeed(VM.SpeedMultiplier);
+            if (speed == 0) speed = 4; //the pause button
             if (speed != LastSpeed)
             {
                 if (speed == 4) InnerBg.Texture = Content.Get().CustomUI.Get("clockinbg_pause.png").Get(GameFacade.GraphicsDevice);
@@ -170,7 +161,7 @@ namespace Simitone.Client.UI.Panels
             }
             if (VM.SpeedMultiplier == -1) return;
             var before = VM.SpeedMultiplier;
-            switch (VM.SpeedMultiplier)
+            switch (Math.Min(VM.SpeedMultiplier, 10))
             {
                 case 0:
                     switch (speed)

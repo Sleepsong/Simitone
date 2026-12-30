@@ -65,6 +65,7 @@ namespace Simitone.Client.Network.Coop
         Holds = 38,       //from the host: int32 n, then for each of n players that hold something, uint32 player, int16 object
         PingAsk = 39,     //either way: int64, whatever the sender likes. Answered at once with PingAnswer and the same number
         PingAnswer = 40,  //either way
+        SpeedLock = 41,   //byte: from the host, the speed button (1-3, or 4 for pause) it has locked the game to, or 0
 
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255

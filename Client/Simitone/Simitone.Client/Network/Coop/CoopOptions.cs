@@ -17,35 +17,6 @@ namespace Simitone.Client.Network.Coop
         /// <summary>The port to host on, or 0 when not hosting.</summary>
         public static readonly int HostPort;
 
-        private static string GuestSpeedFile { get { return System.IO.Path.Combine(CoopContentScanner.CacheRoot, "guestspeed.txt"); } }
-        private static bool? GuestSpeed;
-
-        /// <summary>
-        /// Guests may set the game speed for everyone. Off: they can only pause, and end a pause of their own. Remembered.
-        /// </summary>
-        public static bool GuestsControlSpeed
-        {
-            get
-            {
-                if (GuestSpeed == null)
-                {
-                    try { GuestSpeed = System.IO.File.Exists(GuestSpeedFile) && System.IO.File.ReadAllText(GuestSpeedFile).Trim() == "1"; }
-                    catch (Exception) { GuestSpeed = false; }
-                }
-                return GuestSpeed.Value;
-            }
-            set
-            {
-                GuestSpeed = value;
-                try
-                {
-                    System.IO.Directory.CreateDirectory(CoopContentScanner.CacheRoot);
-                    System.IO.File.WriteAllText(GuestSpeedFile, value ? "1" : "0");
-                }
-                catch (Exception) { } //then it lasts until the game is closed
-            }
-        }
-
         /// <summary>The password given up front, for the game to be hosted or joined, or null.</summary>
         public static readonly string Password;
 

@@ -71,16 +71,6 @@ namespace Simitone.Client.UI.Panels.Desktop
             "5th"
         };
 
-        public static Dictionary<int, int> RemapSpeed = new Dictionary<int, int>()
-        {
-            {0, 4}, //pause
-            {1, 1}, //1 speed
-            {3, 2}, //2 speed
-            {10, 3}, //3 speed
-        };
-
-        public static Dictionary<int, int> ReverseRemap = RemapSpeed.ToDictionary(x => x.Value, x => x.Key);
-
         public UIDesktopUCP(TS1GameScreen screen)
         {
             Game = screen;
@@ -124,7 +114,6 @@ namespace Simitone.Client.UI.Panels.Desktop
             Add(RotateCCWButton = new UIStencilButton(ui.Get("d_live_rotccw.png").Get(gd)) { Position = new Vector2(114, 175), Tooltip = "Rotate Counter-Clockwise" });
 
             SpeedButtons = new UIButton[4];
-            var speedTooltips = new string[] { "Normal Speed", "Fast", "Ultra Fast", "Pause" };
             for (int i=0; i<4; i++)
             {
                 Add(SpeedButtons[i] = new UIStencilButton(ui.Get($"d_live_speed{i+1}.png").Get(gd))
@@ -132,7 +121,7 @@ namespace Simitone.Client.UI.Panels.Desktop
                     Position = new Vector2(158 + 30 * i, 246),
                     Shadow = true,
                     ShadowParam = sDir,
-                    Tooltip = speedTooltips[i]
+                    Tooltip = SpeedTooltips[i]
                 });
                 var speed = i + 1;
                 SpeedButtons[i].OnButtonClick += (btn) =>
@@ -140,6 +129,7 @@ namespace Simitone.Client.UI.Panels.Desktop
                     SwitchSpeed(speed);
                 };
             }
+            Add(SpeedLockMark = new UISpeedLock() { Visible = false });
 
             var largeStyle = TextStyle.DefaultLabel.Clone();
             largeStyle.Size = 15;
@@ -303,7 +293,8 @@ namespace Simitone.Client.UI.Panels.Desktop
                 FloorUpButton.Disabled = LastFloor == 5;
             }
 
-            var speed = RemapSpeed[Math.Max(0, vm.SpeedMultiplier)];
+            var speed = TS1GameScreen.ClockSpeed(vm.SpeedMultiplier);
+            if (speed == 0) speed = 4; //the pause button
             if (speed != LastSpeed)
             {
                 /*
@@ -319,6 +310,7 @@ namespace Simitone.Client.UI.Panels.Desktop
             }
             //at ultra speed by itself (everyone away or asleep), speed 3 flashes, as in TS1
             SpeedFlashing = TS1GameScreen.FlashSpeed3(SpeedButtons[2], Game.UltraSpeed, SpeedFlashing);
+            UpdateSpeedLock(state);
             
             if (LastCut != Game.LotControl.WallsMode)
             {
@@ -489,6 +481,33 @@ namespace Simitone.Client.UI.Panels.Desktop
             Game.LotControl.WallsMode = cut;
         }
 
+        private static readonly string[] SpeedTooltips = new string[] { "Normal Speed", "Fast", "Ultra Fast", "Pause" };
+        private UISpeedLock SpeedLockMark;
+        private int LastSpeedLock;
+        private bool RightWasDown;
+
+        /// <summary>While hosting a co-op game, a right click on a speed button locks the game to that speed, or unlocks it.</summary>
+        private void UpdateSpeedLock(UpdateState state)
+        {
+            var rightDown = state.MouseState.RightButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+            if (rightDown && !RightWasDown && CoopManager.Host != null && Visible)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    var button = SpeedButtons[i];
+                    if (button.HitTestArea(state.MouseState, new Rectangle(0, 0, (int)button.Size.X, (int)button.Size.Y), false)) CoopManager.ToggleSpeedLock(i + 1);
+                }
+            }
+            RightWasDown = rightDown;
+
+            var locked = CoopManager.SpeedLock;
+            if (locked == LastSpeedLock) return;
+            LastSpeedLock = locked;
+            for (int i = 0; i < 4; i++) SpeedButtons[i].Tooltip = SpeedTooltips[i] + ((i + 1 == locked) ? " (locked by the host)" : "");
+            SpeedLockMark.Visible = locked != 0;
+            if (locked != 0) SpeedLockMark.Position = SpeedButtons[locked - 1].Position + new Vector2(SpeedButtons[locked - 1].Size.X - 5, -7);
+        }
+
         public void SwitchSpeed(int speed)
         {
             var vm = Game.vm;
@@ -499,7 +518,7 @@ namespace Simitone.Client.UI.Panels.Desktop
             }
             if (vm.SpeedMultiplier == -1) return;
             var before = vm.SpeedMultiplier;
-            switch (vm.SpeedMultiplier)
+            switch (Math.Min(vm.SpeedMultiplier, 10))
             {
                 case 0:
                     switch (speed)

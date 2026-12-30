@@ -406,7 +406,41 @@ namespace Simitone.Client.Network.Coop
 
         #region Speed
 
-        private static uint PausedBy; //the player who stopped the game, while it is stopped
+        /// <summary>
+        /// The speed button (1-3, or 4 for pause) the host has locked the game to, or 0. Only the host can change the
+        /// speed then. The host's own choices of another speed move the lock along.
+        /// </summary>
+        public static int SpeedLock { get; private set; }
+
+        /// <summary>On the host: locks the game to a speed (as on the buttons: 1-3, or 4 for pause), or unlocks it if it already was.</summary>
+        public static void ToggleSpeedLock(int button)
+        {
+            if (Host == null || Game?.vm == null) return;
+            var unlock = SpeedLock == button;
+            SetSpeedLock(unlock ? 0 : button);
+            if (!unlock) Game.ChangeSpeedTo((button == 4) ? 0 : button);
+            Say(unlock ? "The speed is unlocked: anyone can change it" : "The speed is locked: only you can change it");
+            Announce("The host " + (unlock ? "unlocked the speed" : (button == 4) ? "locked the game on pause" : "locked the speed to " + SpeedName(button)), CoopProtocol.HostPlayerID);
+        }
+
+        private static void SetSpeedLock(int button)
+        {
+            if (SpeedLock == button) return;
+            SpeedLock = button;
+            Host?.SendToGuests(CoopFrameKind.SpeedLock, new byte[] { (byte)button });
+        }
+
+        /// <summary>On a guest: the host says whether the speed is locked.</summary>
+        public static void GuestSpeedLock(byte[] data)
+        {
+            if (data.Length == 1 && data[0] <= 4) SpeedLock = data[0];
+        }
+
+        private static string SpeedName(int speed)
+        {
+            return (speed == 1) ? "normal" : (speed == 2) ? "fast" : "ultra fast";
+        }
+
         private static int SpeedBeforePause = 1; //as on the clock
 
         /// <summary>A guest's player chose a speed (0 pause, 1-3 as on the clock). The host decides.</summary>
@@ -421,16 +455,16 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public static void HostChoseSpeed(int before, int now)
         {
+            if (SpeedLock != 0 && now > 0) SetSpeedLock(TS1GameScreen.ClockSpeed(now));
             if ((before == 0) == (now == 0)) return;
-            if (now == 0) NotePause(CoopProtocol.HostPlayerID, before);
+            if (now == 0) NotePause(before);
             if (!HasGuests) return;
             Announce(PlayerName(CoopProtocol.HostPlayerID) + ((now == 0) ? " paused the game" : " resumed the game"), CoopProtocol.HostPlayerID);
         }
 
-        private static void NotePause(uint player, int multiplier)
+        private static void NotePause(int multiplier)
         {
-            PausedBy = player;
-            SpeedBeforePause = (multiplier >= 10) ? 3 : (multiplier >= 3) ? 2 : 1;
+            SpeedBeforePause = TS1GameScreen.ClockSpeed(multiplier);
         }
 
         private static uint AwaitedGuest; //the guest the game was stopped for when their connection dropped, while it is stopped
@@ -447,7 +481,7 @@ namespace Simitone.Client.Network.Coop
         {
             var vm = Game?.vm;
             if (vm == null || vm.SpeedMultiplier <= 0 || vm.GlobalBlockingDialog != null) return;
-            NotePause(guestID, vm.SpeedMultiplier);
+            NotePause(vm.SpeedMultiplier);
             Game.ChangeSpeedTo(0);
             AwaitedGuest = guestID;
             AwaitedName = (name == "") ? "your friend" : name;
@@ -470,37 +504,28 @@ namespace Simitone.Client.Network.Coop
             var vm = game?.vm;
             if (vm == null || vm.SpeedMultiplier < 0 || vm.GlobalBlockingDialog != null) return; //stopped for a question, or in a menu
             var before = vm.SpeedMultiplier;
+            if (speed < 0 || speed > 3 || TS1GameScreen.ClockSpeed(before) == speed) return;
+            if (SpeedLock != 0)
+            {
+                Tell(guestID, "The host has locked the speed");
+                return;
+            }
             var name = PlayerName(guestID);
             if (speed == 0)
             {
-                if (before == 0) return;
-                NotePause(guestID, before);
+                NotePause(before);
                 game.ChangeSpeedTo(0);
                 Announce(name + " paused the game", guestID);
                 return;
             }
             if (before == 0)
             {
-                if (!CoopOptions.GuestsControlSpeed)
-                {
-                    if (PausedBy == CoopProtocol.HostPlayerID || PausedBy == 0)
-                    {
-                        Tell(guestID, "The host paused the game, and has to start it again");
-                        return;
-                    }
-                    speed = SpeedBeforePause;
-                }
                 game.ChangeSpeedTo(speed);
                 Announce(name + " resumed the game", guestID);
                 return;
             }
-            if (!CoopOptions.GuestsControlSpeed)
-            {
-                Tell(guestID, "Only the host can change the speed, but you can pause");
-                return;
-            }
             game.ChangeSpeedTo(speed);
-            if (vm.SpeedMultiplier != before) Announce(name + " set the speed to " + ((speed == 1) ? "normal" : (speed == 2) ? "fast" : "ultra fast"), guestID);
+            if (vm.SpeedMultiplier != before) Announce(name + " set the speed to " + SpeedName(speed), guestID);
         }
 
         #endregion
@@ -595,6 +620,7 @@ namespace Simitone.Client.Network.Coop
             ModDialogs.Clear();
             Host.Shutdown();
             Host = null;
+            SpeedLock = 0;
             ClearHolds();
             Pointers.Clear();
             Console.WriteLine("COOP stopped hosting");
@@ -614,6 +640,7 @@ namespace Simitone.Client.Network.Coop
             frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Scene, PackScene()));
             frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Holds, PackHolds()));
             frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Weather, BitConverter.GetBytes(HostWeather)));
+            frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.SpeedLock, new byte[] { (byte)SpeedLock }));
             if (Scene == CoopScene.CreateFamily) frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Cas, PackCas()));
             return frames;
         }
@@ -789,6 +816,7 @@ namespace Simitone.Client.Network.Coop
             Scene = CoopScene.Lot;
             SceneHouse = 0;
             ClearHolds();
+            SetSpeedLock(0);
             ReportPointer(0, 0, false);
             if (Host == null) return;
             SendScene();
