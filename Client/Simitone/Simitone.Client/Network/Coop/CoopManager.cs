@@ -94,6 +94,7 @@ namespace Simitone.Client.Network.Coop
             if (Host != null || Guest != null) return false;
             var session = new CoopHost();
             CoopServerDriver.ForgetSims();
+            CoopTrip.Reset();
             try
             {
                 session.Start(port);
@@ -127,6 +128,7 @@ namespace Simitone.Client.Network.Coop
                 if (!joined) DropPointers(session);
             };
             session.OnPointer += HostPointer;
+            session.OnTripAnswer += CoopTrip.Answer;
             session.OnCasEdit += HostCasEdit;
             session.OnCasRelease += (guestID) =>
             {
@@ -269,6 +271,13 @@ namespace Simitone.Client.Network.Coop
             if (Host == null) return;
             SendScene();
             Host.Attach(driver);
+        }
+
+        /// <summary>This player's answer to whether their Sim comes along on a trip.</summary>
+        public static void AnswerTrip(bool comes)
+        {
+            if (Guest != null) Guest.AnswerTrip(comes);
+            else CoopTrip.Answer(CoopProtocol.HostPlayerID, comes);
         }
 
         /// <summary>The host's lot is closing. Where it goes next is told when it gets there.</summary>
@@ -608,12 +617,14 @@ namespace Simitone.Client.Network.Coop
                 CasVersion++;
             };
             guest.OnNotice += ShowNotice;
+            guest.OnTripQuestion += CoopTrip.GuestQuestion;
             guest.OnPointer += (player, x, y, shown) =>
             {
                 if (player != MyID) SetPointer(player, (player == CoopProtocol.HostPlayerID) ? "Host" : "Guest", x, y, shown);
             };
             guest.OnClosed += (reason) =>
             {
+                CoopTrip.CloseDialog();
                 Console.WriteLine("COOP session ended: " + reason);
                 EndGuest();
                 ShowNotice(reason);

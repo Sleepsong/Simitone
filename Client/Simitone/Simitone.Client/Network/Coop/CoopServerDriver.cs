@@ -80,6 +80,7 @@ namespace Simitone.Client.Network.Coop
 
             public override bool Execute(VM vm)
             {
+                CoopTrip.Arrive(vm);
                 var result = base.Execute(vm);
                 var family = vm.TS1State?.CurrentFamily?.FamilyGUIDs;
                 if (family == null) return result;
@@ -104,6 +105,31 @@ namespace Simitone.Client.Network.Coop
                     vm.Context.ObjectQueries.RegisterAvatarPersist(pair.Value, pair.Key);
                 }
                 if (returned.TryGetValue(ActorUID, out var own)) vm.SetGlobalValue(3, own.ObjectID); //the selected Sim
+                return result;
+            }
+        }
+
+        /// <summary>
+        /// A lot being built from its file, with whoever came along on the trip there put on it at once: the state
+        /// guests are sent is taken in the same tick.
+        /// </summary>
+        private class ArriveCmd : VMBlueprintRestoreCmd
+        {
+            static ArriveCmd()
+            {
+                VMNetCommand.ReverseMap[typeof(ArriveCmd)] = VMCommandType.BlueprintRestore; //see HostJoinCmd
+            }
+
+            public ArriveCmd(VMBlueprintRestoreCmd original)
+            {
+                foreach (var field in typeof(VMBlueprintRestoreCmd).GetFields(BindingFlags.Public | BindingFlags.Instance))
+                    field.SetValue(this, field.GetValue(original));
+            }
+
+            public override bool Execute(VM vm)
+            {
+                var result = base.Execute(vm);
+                CoopTrip.Arrive(vm);
                 return result;
             }
         }
@@ -316,7 +342,8 @@ namespace Simitone.Client.Network.Coop
                 return;
             }
 
-            if (cmd is VMNetSimJoinCmd join && GuestIDs.Count > 0) cmd = new HostJoinCmd(this, join);
+            if (cmd is VMBlueprintRestoreCmd restore && CoopTrip.IsArriving) cmd = new ArriveCmd(restore);
+            if (cmd is VMNetSimJoinCmd join && (GuestIDs.Count > 0 || CoopTrip.IsArriving)) cmd = new HostJoinCmd(this, join);
 
             if (GuestIDs.Count > 0)
             {
@@ -371,6 +398,7 @@ namespace Simitone.Client.Network.Coop
             if (VM == null) return true;
             var target = VM.GetObjectById(targetID) as VMAvatar;
             if (target == null) return true; //the command rejects this itself
+            if (CoopTrip.StaysHome(actor)) return false; //theirs did not come along. Whoever this is, is only passing by
 
             if (target.PersistID != actor && IsConnectedPlayer(target.PersistID)) return false;
             if (PendingClaims.TryGetValue(targetID, out var claimer) && claimer != actor) return false;

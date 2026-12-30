@@ -209,6 +209,18 @@ namespace Simitone.Client.UI.Screens
             else return 4;  // Normal/Old Town (default)
         }
 
+        private string TravelPlace(int house)
+        {
+            switch (GetNeighborhoodModeFromHouse((short)house))
+            {
+                case 2: return "Downtown";
+                case 3: return "on vacation";
+                case 5: return "to Studio Town";
+                case 7: return "to Magic Town";
+                default: return "to another lot";
+            }
+        }
+
         public TS1GameScreen(NeighSelectionMode mode) : base()
         {
             Bg = new UISimitoneBg();
@@ -779,7 +791,14 @@ namespace Simitone.Client.UI.Screens
                 //stub smooth zoom?
             }
 
-            if (SwitchLot > 0)
+            var leaving = SwitchLot > 0;
+            if (leaving && CoopSession != null && !CoopTrip.ReadyToLeave(vm, !Downtown, SwitchLot == ActiveFamily.HouseNumber,
+                TravelPlace(SwitchLot), state.Time.ElapsedGameTime.TotalSeconds))
+            {
+                leaving = false;
+                vm.SpeedMultiplier = 0; //until the other player has said whether they come along
+            }
+            if (leaving)
             {
                 if (!Downtown) SavedLot = vm.Save();
                 if (SwitchLot == ActiveFamily.HouseNumber && SavedLot != null)
@@ -1425,6 +1444,7 @@ namespace Simitone.Client.UI.Screens
 
         public void ExitLot()
         {
+            if (!IsCoopGuest) CoopTrip.Reset();
             if (IsCoopGuest)
             {
                 CoopManager.Leave(); //ends in CoopEnded, which brings our own neighbourhood back

@@ -70,6 +70,8 @@ namespace Simitone.Client.Network.Coop
         public event Action<uint, byte[]> OnCasEdit;
         /// <summary>A guest (by player ID) gave control of Create-a-Family back.</summary>
         public event Action<uint> OnCasRelease;
+        /// <summary>A guest (by player ID) answered whether their Sim comes along on a trip.</summary>
+        public event Action<uint, bool> OnTripAnswer;
         /// <summary>A guest (by player ID) moved its mouse over the neighbourhood: where to, and whether it is on it at all.</summary>
         public event Action<uint, float, float, bool> OnPointer;
 
@@ -235,6 +237,9 @@ namespace Simitone.Client.Network.Coop
                         break;
                     case CoopFrameKind.CasRelease:
                         if (guest != null) OnCasRelease?.Invoke(guest.PersistID);
+                        break;
+                    case CoopFrameKind.TripAnswer:
+                        if (guest != null && frame.Data.Length == 1) OnTripAnswer?.Invoke(guest.PersistID, frame.Data[0] == 1);
                         break;
                     case CoopFrameKind.Pointer:
                         if (guest != null && frame.Data.Length == 9)

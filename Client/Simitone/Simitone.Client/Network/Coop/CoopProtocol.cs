@@ -24,6 +24,7 @@ namespace Simitone.Client.Network.Coop
         Pointer = 9,      //float32 x, float32 y, byte shown: where the guest's mouse is on the neighbourhood picture
 
         ModReport = 10,   //a packed CoopModReport: how the guest's mods differ from the host's. Not sent if they do not
+        TripAnswer = 11,  //byte: whether this player's Sim comes along on the trip it was asked about
 
         //host -> guest
         Welcome = 16,     //uint32 the guest's player ID in the VM, string host game version, int32 n, byte[n] a packed CoopManifest
@@ -44,6 +45,9 @@ namespace Simitone.Client.Network.Coop
         Ping = 29,        //empty: sent when there is nothing else to say, so a dead connection can be told from a quiet one
 
         ModAnswer = 30,   //byte: from a guest, whether its player agrees to play with different mods. From the host, 1: both do
+
+        //host -> guest
+        TripQuestion = 31, //byte 1 to ask this player whether their Sim comes along on a trip or 0 to say somebody else is asked, string text, string the Sim's name. Empty: it is settled
 
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
@@ -69,7 +73,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 13;
+        public const int Version = 14;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 

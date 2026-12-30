@@ -50,6 +50,8 @@ namespace Simitone.Client.Network.Coop
         public event Action<CoopScene, ushort, int, int> OnScene;
         /// <summary>Create-a-Family: the player who holds control, and the family as it stands (a packed CoopCasState).</summary>
         public event Action<uint, byte[]> OnCas;
+        /// <summary>A question about going along on a trip (see CoopFrameKind.TripQuestion).</summary>
+        public event Action<byte[]> OnTripQuestion;
         /// <summary>Something the host wants this player told.</summary>
         public event Action<string> OnNotice;
         /// <summary>Another player (by ID) moved its mouse over the neighbourhood: where to, and whether it is on it at all.</summary>
@@ -115,6 +117,12 @@ namespace Simitone.Client.Network.Coop
         public void AnswerMods(bool agree)
         {
             if (ModsAsked) Connection?.Send(CoopFrameKind.ModAnswer, new byte[] { (byte)(agree ? 1 : 0) });
+        }
+
+        /// <summary>Tells the host whether this player's Sim comes along on the trip it was asked about.</summary>
+        public void AnswerTrip(bool comes)
+        {
+            Connection?.Send(CoopFrameKind.TripAnswer, new byte[] { (byte)(comes ? 1 : 0) });
         }
 
         /// <summary>Create-a-Family: sends the family as we, holding control, have changed it.</summary>
@@ -318,6 +326,11 @@ namespace Simitone.Client.Network.Coop
                             OnPointer?.Invoke(BitConverter.ToUInt32(frame.Data, 0), BitConverter.ToSingle(frame.Data, 4),
                                 BitConverter.ToSingle(frame.Data, 8), frame.Data[12] != 0);
                         }
+                        break;
+                    case CoopFrameKind.TripQuestion:
+                        if (PlayerID == 0) break;
+                        try { OnTripQuestion?.Invoke(frame.Data); }
+                        catch (Exception) { }
                         break;
                     case CoopFrameKind.Notice:
                         if (PlayerID == 0) break;
