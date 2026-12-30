@@ -38,7 +38,7 @@ namespace Simitone.Client.UI.Panels
         // windowed size to return to after fullscreen (GraphicsWidth/Height track the current size)
         private Point WindowedSize;
 
-        private static readonly string[] TabNames = new string[] { "Graphics", "Sound & Controls", "Co-op & Counters" };
+        private static readonly string[] TabNames = new string[] { "Graphics", "Sound & Play", "Co-op & Counters" };
         private const float TabScale = 0.6f;
 
         private static readonly Point[] Resolutions = new Point[]
@@ -158,6 +158,17 @@ namespace Simitone.Client.UI.Panels
                 () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
                 () => settings.EdgeScroll ? 1 : 0,
                 (v) => settings.EdgeScroll = v == 1);
+
+            //whether Sims do things by themselves. In a friend's game it is theirs to choose
+            AddRow(1, "Free Will",
+                () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
+                () => FSO.SimAntics.VM.FreeWillEnabled ? 1 : 0,
+                (v) =>
+                {
+                    settings.TS1FreeWill = v == 1;
+                    FSO.SimAntics.VM.FreeWillEnabled = v == 1;
+                },
+                () => Network.Coop.CoopManager.Guest == null);
 
             // --- Co-op & Counters ---
 
@@ -344,8 +355,18 @@ namespace Simitone.Client.UI.Panels
             DoneButton.Position = new Vector2((Width - DoneButton.Width) / 2, 590);
         }
 
+        private bool FreeWillShown;
+
+        public override void Update(FSO.Common.Rendering.Framework.Model.UpdateState state)
+        {
+            //the host of the game we are in can turn it on or off while this is open
+            if (FreeWillShown != FSO.SimAntics.VM.FreeWillEnabled) Refresh();
+            base.Update(state);
+        }
+
         private void Refresh()
         {
+            FreeWillShown = FSO.SimAntics.VM.FreeWillEnabled;
             foreach (var row in Rows)
             {
                 if (row.Button != null)

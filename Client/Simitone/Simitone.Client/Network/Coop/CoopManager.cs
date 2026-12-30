@@ -1408,6 +1408,8 @@ namespace Simitone.Client.Network.Coop
             GuestModDialog = null;
             ClosePasswordDialog();
             Status = null;
+            SpeedLock = 0;
+            FSO.SimAntics.VM.FreeWillEnabled = FSO.Client.GlobalSettings.Default.TS1FreeWill; //it was the host's
             ClearHolds();
             HousesAwaited.Clear();
             Pointers.Clear();

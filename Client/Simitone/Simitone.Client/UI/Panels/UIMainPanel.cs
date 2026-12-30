@@ -607,6 +607,11 @@ namespace Simitone.Client.UI.Panels
             var toggleButton = new UICatButton(Content.Get().CustomUI.Get("opt_freewill.png").Get(GameFacade.GraphicsDevice));
             toggleButton.Position = new Vector2(buttonX - 50, 16);
             toggleButton.OnButtonClick += (btn) => {
+                if (Game.IsCoopGuest)
+                {
+                    Network.Coop.CoopManager.Say("Only the host can turn free will on or off");
+                    return;
+                }
                 VM.FreeWillEnabled = !VM.FreeWillEnabled;
                 GlobalSettings.Default.TS1FreeWill = VM.FreeWillEnabled;
                 GlobalSettings.Default.Save();
