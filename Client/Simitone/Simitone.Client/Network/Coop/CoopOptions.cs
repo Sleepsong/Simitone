@@ -3,11 +3,13 @@ using System;
 namespace Simitone.Client.Network.Coop
 {
     /// <summary>
-    /// Co-op is experimental and has no menus yet. It is switched on with environment variables:
+    /// Co-op is normally started from the co-op button on the neighbourhood screen. Environment variables can do it too:
     ///   SIMITONE_COOP_HOST=1            host: let others join this game, from the neighbourhood screen on (default port 37565)
     ///   SIMITONE_COOP_HOST=40000        host on this port instead
     ///   SIMITONE_COOP_JOIN=192.168.1.5  guest: join this host instead of showing the neighbourhood
     ///   SIMITONE_COOP_JOIN=host:40000   guest: join on this port
+    ///   SIMITONE_COOP_PASSWORD=...      host: the password guests have to give (default: the one last set in the co-op menu)
+    ///                                   guest: the password to give
     /// Nothing changes unless one of them is set.
     /// </summary>
     public static class CoopOptions
@@ -44,6 +46,9 @@ namespace Simitone.Client.Network.Coop
             }
         }
 
+        /// <summary>The password given up front, for the game to be hosted or joined, or null.</summary>
+        public static readonly string Password;
+
         private static string JoinAddress;
 
         /// <summary>True until the host to join has been taken with <see cref="TakeJoin"/>.</summary>
@@ -56,6 +61,8 @@ namespace Simitone.Client.Network.Coop
             {
                 if (!int.TryParse(host, out HostPort) || HostPort < 1024 || HostPort > 65535) HostPort = CoopProtocol.DefaultPort;
             }
+            Password = Environment.GetEnvironmentVariable("SIMITONE_COOP_PASSWORD");
+            if (string.IsNullOrWhiteSpace(Password)) Password = null;
             JoinAddress = Environment.GetEnvironmentVariable("SIMITONE_COOP_JOIN");
             if (string.IsNullOrWhiteSpace(JoinAddress)) JoinAddress = null;
         }

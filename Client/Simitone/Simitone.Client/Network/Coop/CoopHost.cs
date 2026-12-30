@@ -48,6 +48,20 @@ namespace Simitone.Client.Network.Coop
         /// <summary>The name of this game's player, for guests to see. May be empty.</summary>
         public string HostName;
 
+        /// <summary>What guests have to know to join, or empty to let in anyone. A change only matters to those who come after.</summary>
+        public string Password = "";
+
+        /// <summary>A connection that said hello and has yet to give the password.</summary>
+        private class Stranger
+        {
+            public byte[] Hello;
+            public byte[] Salt;
+            public int Wrong;
+        }
+
+        private const int MaxPasswordTries = 5; //on one connection
+        private readonly CoopPasswordGuard Guard = new CoopPasswordGuard();
+
         /// <summary>How many object files have been sent to guests.</summary>
         public int ContentFilesSent { get { return SentCount; } }
 
@@ -217,7 +231,10 @@ namespace Simitone.Client.Network.Coop
                 switch (frame.Kind)
                 {
                     case CoopFrameKind.Hello:
-                        if (state == null) HandleHello(conn, frame.Data);
+                        if (conn.Tag == null) HandleHello(conn, frame.Data);
+                        break;
+                    case CoopFrameKind.Password:
+                        if (conn.Tag is Stranger stranger) HandlePassword(conn, stranger, frame.Data);
                         break;
                     case CoopFrameKind.ContentRequest:
                         if (state != null && !state.Ready && !state.AskedForContent && !state.Undecided && !state.TurnedAway)
@@ -380,7 +397,38 @@ namespace Simitone.Client.Network.Coop
             return false;
         }
 
-        private void HandleHello(CoopConnection conn, byte[] data)
+        private void AskPassword(CoopConnection conn, Stranger stranger)
+        {
+            stranger.Salt = CoopPassword.NewSalt(); //a new one each time, so that an answer is good only once
+            conn.Send(CoopFrameKind.PasswordWanted, new byte[] { (byte)((stranger.Wrong > 0) ? 1 : 0) }, stranger.Salt);
+        }
+
+        private void HandlePassword(CoopConnection conn, Stranger stranger, byte[] proof)
+        {
+            if (stranger.Salt == null) return; //turned away already
+            var salt = stranger.Salt;
+            stranger.Salt = null;
+            if (Guard.IsBlocked(conn.RemoteAddress))
+            {
+                Reject(conn, TooManyWrong);
+                return;
+            }
+            if (Password == "" || (proof.Length == CoopPassword.ProofSize && CoopPassword.Check(Password, salt, proof)))
+            {
+                Guard.NoteRight(conn.RemoteAddress);
+                HandleHello(conn, stranger.Hello, true);
+                return;
+            }
+            stranger.Wrong++;
+            Guard.NoteWrong(conn.RemoteAddress);
+            Console.WriteLine("COOP wrong password from " + conn.RemoteAddress);
+            if (stranger.Wrong >= MaxPasswordTries || Guard.IsBlocked(conn.RemoteAddress)) Reject(conn, TooManyWrong);
+            else AskPassword(conn, stranger);
+        }
+
+        private const string TooManyWrong = "That was the wrong password too many times. Ask the host for it, and try again in a while.";
+
+        private void HandleHello(CoopConnection conn, byte[] data, bool allowed = false)
         {
             int version;
             string name;
@@ -414,6 +462,19 @@ namespace Simitone.Client.Network.Coop
             if (Content.IsFaulted || Content.IsCanceled)
             {
                 Reject(conn, "The host could not read its own game's objects, so nobody can join it.");
+                return;
+            }
+            if (Password != "" && !allowed)
+            {
+                //before anything else is said or done: a stranger learns nothing, and cannot take a friend's place
+                if (Guard.IsBlocked(conn.RemoteAddress))
+                {
+                    Reject(conn, TooManyWrong);
+                    return;
+                }
+                var stranger = new Stranger { Hello = data };
+                conn.Tag = stranger;
+                AskPassword(conn, stranger);
                 return;
             }
             if (PackedContent == null) PackedContent = Content.Result.Pack();

@@ -192,6 +192,111 @@ namespace Simitone.Client.Network.Coop
             return (bytes / (1024.0 * 1024.0)).ToString("0.0") + " MB";
         }
 
+        #region Password
+
+        private static string PasswordFile { get { return System.IO.Path.Combine(CoopContentScanner.CacheRoot, "hostpassword.txt"); } }
+        private static string HostPasswordNow;
+
+        /// <summary>
+        /// What guests have to know to join when this game hosts, or empty to let in anyone. Remembered. It is not hidden
+        /// in the file: the host has to be able to look it up to pass it on.
+        /// </summary>
+        public static string HostPassword
+        {
+            get
+            {
+                if (HostPasswordNow == null)
+                {
+                    HostPasswordNow = "";
+                    try
+                    {
+                        if (CoopOptions.Password != null) HostPasswordNow = CleanPassword(CoopOptions.Password);
+                        else if (System.IO.File.Exists(PasswordFile)) HostPasswordNow = CleanPassword(System.IO.File.ReadAllText(PasswordFile));
+                    }
+                    catch (Exception) { }
+                }
+                return HostPasswordNow;
+            }
+            set
+            {
+                HostPasswordNow = CleanPassword(value);
+                if (Host != null) Host.Password = HostPasswordNow;
+                try
+                {
+                    System.IO.Directory.CreateDirectory(CoopContentScanner.CacheRoot);
+                    if (HostPasswordNow == "") System.IO.File.Delete(PasswordFile);
+                    else
+                    {
+                        System.IO.File.WriteAllText(PasswordFile, HostPasswordNow);
+                        if (!OperatingSystem.IsWindows()) System.IO.File.SetUnixFileMode(PasswordFile, System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite);
+                    }
+                }
+                catch (Exception) { } //then it lasts until the game is closed
+            }
+        }
+
+        /// <summary>The same for the host and the guest, however it was typed: no spaces around it, and accents written one way.</summary>
+        public static string CleanPassword(string password)
+        {
+            return CleanText(password, CoopPassword.MaxLength).Normalize();
+        }
+
+        private static string LastPassword; //what this guest gave the host at LastPasswordAddress. Only kept while the game runs
+        private static string LastPasswordAddress;
+        private static UIMobileAlert PasswordDialog;
+
+        private static void PasswordWanted(CoopClient guest, string address, bool wrong)
+        {
+            if (LastPasswordAddress != address)
+            {
+                LastPasswordAddress = address;
+                LastPassword = (CoopOptions.Password == null) ? null : CleanPassword(CoopOptions.Password);
+            }
+            if (!wrong && !string.IsNullOrEmpty(LastPassword))
+            {
+                guest.AnswerPassword(LastPassword); //it was right before, or was given up front
+                return;
+            }
+            LastPassword = null;
+            Status = "The host's game has a password (Esc to leave)";
+            PasswordDialog?.Close();
+            var dialog = new UIMobileAlert(new UIAlertOptions()
+            {
+                Title = "Password",
+                Message = wrong ? "That is not the password. Capital letters matter." : "The host's game has a password. Type it to join.",
+                TextEntry = true,
+                MaxChars = CoopPassword.MaxLength,
+                Buttons = new UIAlertButton[]
+                {
+                    new UIAlertButton(UIAlertButtonType.OK, (b) =>
+                    {
+                        var password = CleanPassword(PasswordDialog?.ResponseText);
+                        if (password == "") return;
+                        ClosePasswordDialog();
+                        if (Guest != guest) return;
+                        LastPassword = password;
+                        Status = "Joining " + address + "...";
+                        guest.AnswerPassword(password);
+                    }, "Join"),
+                    new UIAlertButton(UIAlertButtonType.Cancel, (b) =>
+                    {
+                        ClosePasswordDialog();
+                        if (Guest == guest) Leave();
+                    }, "Cancel")
+                }
+            });
+            PasswordDialog = dialog;
+            UIScreen.GlobalShowDialog(dialog, true);
+        }
+
+        private static void ClosePasswordDialog()
+        {
+            PasswordDialog?.Close();
+            PasswordDialog = null;
+        }
+
+        #endregion
+
         #region Chat
 
         public const int MaxChatLength = 160;
@@ -404,6 +509,7 @@ namespace Simitone.Client.Network.Coop
             session.Content = CoopContentScanner.BuildLocalAsync();
             session.ReadHouse = CoopWorld.ReadHouse;
             session.HostName = MyName;
+            session.Password = HostPassword;
             Chat.Clear();
             session.Greeting = Greet;
             session.OnModsDiffer += HostModsDiffer;
@@ -885,6 +991,7 @@ namespace Simitone.Client.Network.Coop
             guest.LocalContent = CoopContentScanner.BuildLocalAsync();
             guest.CacheDir = CoopContentScanner.ObjectCacheDir;
             guest.ApplyContent = CoopContentScanner.Apply;
+            guest.OnPasswordWanted += (wrong) => PasswordWanted(guest, address, wrong);
             guest.OnModsDiffer += (report) => GuestModsDiffer(guest, report);
             var lastPercent = -1;
             guest.OnContentProgress += (done, total, filesLeft) =>
@@ -1184,6 +1291,7 @@ namespace Simitone.Client.Network.Coop
             Guest = null;
             GuestModDialog?.Close();
             GuestModDialog = null;
+            ClosePasswordDialog();
             Status = null;
             HousesAwaited.Clear();
             Pointers.Clear();

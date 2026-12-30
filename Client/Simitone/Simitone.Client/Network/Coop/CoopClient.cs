@@ -52,6 +52,8 @@ namespace Simitone.Client.Network.Coop
         /// and for the host's player to agree too. Not fired if the two cannot play together at all.
         /// </summary>
         public event Action<CoopModReport> OnModsDiffer;
+        /// <summary>The host has a password. The session waits for <see cref="AnswerPassword"/>. True if the last answer was wrong.</summary>
+        public event Action<bool> OnPasswordWanted;
         /// <summary>The session ended. The string says why, and is empty if we left ourselves.</summary>
         public event Action<string, CoopEnding> OnClosed;
         /// <summary>A command the host sent to this guest alone (a serialized VMNetCommand).</summary>
@@ -98,6 +100,8 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public string Ticket = "";
 
+        private byte[] PasswordSalt; //of the question the host is waiting to have answered
+
         private byte[] PendingWelcome;   //held until LocalContent is ready
         private uint WelcomeID;          //our player ID once content is in place
         private CoopManifest HostContent;
@@ -128,6 +132,13 @@ namespace Simitone.Client.Network.Coop
                 PendingEnd = driver.CloseString ?? "The game lost sync with the host.";
             };
             Driver = driver;
+        }
+
+        public void AnswerPassword(string password)
+        {
+            if (PasswordSalt == null) return;
+            Connection?.Send(CoopFrameKind.Password, CoopPassword.Prove(password, PasswordSalt));
+            PasswordSalt = null;
         }
 
         /// <summary>Tells the host whether this player agrees to play although the mods differ. If not, the host ends the session.</summary>
@@ -311,6 +322,11 @@ namespace Simitone.Client.Network.Coop
                         break;
                     case CoopFrameKind.ContentFile:
                         if (PlayerID == 0 && HostContent != null) HandleContentFile(frame.Data);
+                        break;
+                    case CoopFrameKind.PasswordWanted:
+                        if (PlayerID != 0 || frame.Data.Length != 1 + CoopPassword.SaltSize) break;
+                        PasswordSalt = frame.Data.AsSpan(1).ToArray();
+                        OnPasswordWanted?.Invoke(frame.Data[0] != 0);
                         break;
                     case CoopFrameKind.Ticket:
                         try

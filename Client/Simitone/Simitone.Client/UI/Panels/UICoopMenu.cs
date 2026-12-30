@@ -63,7 +63,7 @@ namespace Simitone.Client.UI.Panels
                     ((CoopManager.MyName == "") ? "You have not chosen a name yet." : "Your name is " + CoopManager.MyName + "."),
                 Buttons = new UIAlertButton[]
                 {
-                    Button(UIAlertButtonType.Yes, "Host", () => WithName(StartHosting)),
+                    Button(UIAlertButtonType.Yes, "Host", () => WithName(() => AskPassword(StartHosting))),
                     Button(UIAlertButtonType.OK, "Join", () => WithName(() => AskAddress(screen))),
                     Button(UIAlertButtonType.No, "Change Name", () => AskName(() => ShowStart(screen))),
                     Button(UIAlertButtonType.Cancel, "Cancel", null)
@@ -105,6 +105,39 @@ namespace Simitone.Client.UI.Panels
             asking = Open;
         }
 
+        /// <summary>The host chooses a password, or to do without.</summary>
+        private static void AskPassword(Action then)
+        {
+            UIMobileAlert asking = null;
+            Present(new UIAlertOptions()
+            {
+                Title = "Password",
+                Width = WideDialog,
+                Message = "Friends have to type this password to join. Without one, anyone who can reach this computer can join.\n\n" +
+                    "It is remembered, and shown in this menu, so do not use one you use anywhere else.",
+                TextEntry = true,
+                MaxChars = CoopPassword.MaxLength,
+                Buttons = new UIAlertButton[]
+                {
+                    new UIAlertButton(UIAlertButtonType.OK, (btn) =>
+                    {
+                        var password = CoopManager.CleanPassword(asking?.ResponseText);
+                        if (password == "") return; //doing without is the other button
+                        Close();
+                        CoopManager.HostPassword = password;
+                        then();
+                    }, "Use Password"),
+                    Button(UIAlertButtonType.No, "No Password", () =>
+                    {
+                        CoopManager.HostPassword = "";
+                        then();
+                    }),
+                    Button(UIAlertButtonType.Cancel, "Cancel", null)
+                }
+            }, CoopManager.HostPassword);
+            asking = Open;
+        }
+
         private static void StartHosting()
         {
             var port = (CoopOptions.HostPort > 0) ? CoopOptions.HostPort : CoopProtocol.DefaultPort;
@@ -130,10 +163,12 @@ namespace Simitone.Client.UI.Panels
                 "A friend on your home network presses the co-op button, chooses Join and types " +
                 ((addresses.Count == 0) ? "this computer's address" : (addresses.Count == 1) ? addresses[0] : "one of " + string.Join(", ", addresses)) + ".\n" +
                 "Over the internet they need your public address instead, and your router has to pass port " + host.Port + " on to this computer.\n\n" +
+                ((host.Password == "") ? "There is no password: anyone who can reach this computer can join." : "The password is: " + host.Password) + "\n" +
                 (CoopOptions.GuestsControlSpeed ? "Guests can pause the game and change its speed." : "Guests can pause the game, but only you can change its speed.");
             Present(new UIAlertOptions()
             {
                 Title = "Co-op",
+                Width = WideDialog,
                 Message = message,
                 Buttons = new UIAlertButton[]
                 {
@@ -143,6 +178,7 @@ namespace Simitone.Client.UI.Panels
                         CoopOptions.GuestsControlSpeed = !CoopOptions.GuestsControlSpeed;
                         ShowHosting();
                     }),
+                    Button(UIAlertButtonType.No, "Password", () => AskPassword(ShowHosting)),
                     Button(UIAlertButtonType.Cancel, "Stop Hosting", CoopManager.StopHosting)
                 }
             });
