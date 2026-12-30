@@ -137,6 +137,7 @@ namespace Simitone.Client.Network.Coop
                 }
                 if (next.Speed.HasValue) vm.SpeedMultiplier = next.Speed.Value;
                 ExecutedAnything = true;
+                Utils.SimOutfits.Complete(vm);
                 var sync = (next.Tick.Commands.Count > 0) ? next.Tick.Commands[0].Command as VMStateSyncCmd : null;
                 if (sync != null && sync.Run)
                 {

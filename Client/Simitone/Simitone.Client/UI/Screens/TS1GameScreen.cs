@@ -796,7 +796,11 @@ namespace Simitone.Client.UI.Screens
                 SwitchLot = -1;
             }
             //vm.Context.Clock.Hours = 12;
-            if (vm != null) vm.Update();
+            if (vm != null)
+            {
+                if (CoopSession == null && !IsCoopGuest) Utils.SimOutfits.Complete(vm); //in co-op, each tick does it
+                vm.Update();
+            }
 
             //SaveHouseButton_OnButtonClick(null);
         }

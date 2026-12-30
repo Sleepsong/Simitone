@@ -102,6 +102,7 @@ namespace Simitone.Client.Network.Coop
             PendingSpeeds.Add((short)System.Math.Max(short.MinValue, System.Math.Min(short.MaxValue, vm.SpeedMultiplier)));
             var redraw = ArchitecturePending; //set once the command is queued, so if it is set, this tick runs it
             ArchitecturePending = false;
+            Utils.SimOutfits.Complete(vm);
             var result = base.Tick(vm);
             RecordBudget();
             if (LoadingSimless != null)
