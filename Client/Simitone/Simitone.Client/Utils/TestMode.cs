@@ -123,12 +123,13 @@ namespace Simitone.Client.Utils
                     break;
             }
             Log("answered " + code + ((text == "") ? "" : " \"" + text + "\""));
-            vm.SendCommand(new VMNetDialogResponseCmd
+            //not right away: the VM has yet to note that it is waiting for this dialog
+            FSO.Common.Utils.GameThread.NextUpdate((state) => vm.SendCommand(new VMNetDialogResponseCmd
             {
                 ActorUID = info.Caller?.PersistID ?? 0,
                 ResponseCode = code,
                 ResponseText = text
-            });
+            }));
         }
 
         /// <summary>
