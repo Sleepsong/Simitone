@@ -8,14 +8,15 @@ using FSO.Files.Formats.IFF.Chunks;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 
 namespace Simitone.Client.Network.Coop
 {
     /// <summary>
-    /// The link between co-op content sharing and this game's own object catalogue: lists the object files
-    /// the game is using, and on a guest swaps in the host's copies for the length of a session.
+    /// The link between co-op content sharing and what this game has loaded: lists the object files, floors,
+    /// wallpapers and loose skins the game is using, and on a guest swaps in the host's copies for the length of a session.
     /// </summary>
     public static class CoopContentScanner
     {
@@ -28,7 +29,7 @@ namespace Simitone.Client.Network.Coop
         private static readonly FieldInfo ArchivePathField = typeof(FAR1Archive).GetField("m_Path", BindingFlags.NonPublic | BindingFlags.Instance);
 
         /// <summary>
-        /// Lists and fingerprints every object file this game uses. Call on the game thread; the listing is done
+        /// Lists and fingerprints every file of this game that has to match for co-op. Call on the game thread; the listing is done
         /// before it returns and the fingerprinting, which reads the files, carries on in the background.
         /// </summary>
         public static Task<CoopManifest> BuildLocalAsync()
@@ -48,7 +49,7 @@ namespace Simitone.Client.Network.Coop
             {
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 var read = new CoopFingerprints(Path.Combine(CacheRoot, "fingerprints.tsv")).Fill(manifest);
-                Console.WriteLine("COOP checked " + manifest.Files.Count + " object files (" + read + " read) in " + timer.ElapsedMilliseconds + "ms");
+                Console.WriteLine("COOP checked " + manifest.Files.Count + " files (" + read + " read) in " + timer.ElapsedMilliseconds + "ms");
                 return manifest;
             });
         }
@@ -95,7 +96,102 @@ namespace Simitone.Client.Network.Coop
                 pair.Key.Guids = pair.Value.ToArray();
                 manifest.Files.Add(pair.Key);
             }
+            ListSurfaces(manifest, CoopContentKind.Floor, ".flr", "/Floors", content.WorldFloors.Entries.Values.Select(x => new KeyValuePair<ulong, string>(x.ID, x.FileName)));
+            ListSurfaces(manifest, CoopContentKind.Wallpaper, ".wll", "/Walls", content.WorldWalls.Entries.Values.Select(x => new KeyValuePair<ulong, string>(x.ID, x.FileName)));
+            foreach (var extension in new[] { ".cmx", ".bcf", ".cfp", ".skn", ".bmp" }) ListSkins(manifest, extension);
             return manifest;
+        }
+
+        /// <summary>
+        /// Adds the floor or wallpaper files behind the given numbers, looked for where the game does: first in its
+        /// archives, then loose in the folders named for them.
+        /// </summary>
+        private static void ListSurfaces(CoopManifest manifest, CoopContentKind kind, string extension, string folder, IEnumerable<KeyValuePair<ulong, string>> entries)
+        {
+            var content = Content.Get();
+            var files = new Dictionary<string, CoopContentFile>();
+            foreach (var path in content.TS1AllFiles)
+            {
+                if (!path.EndsWith(extension) || !path.Replace('\\', '/').Contains(folder)) continue;
+                var file = DescribeLoose(Path.Combine(content.TS1BasePath, path));
+                if (file != null) files[file.Name.ToLowerInvariant()] = file;
+            }
+            var archived = new TS1SubProvider<object>(content.TS1Global, extension);
+            archived.Init();
+            foreach (var item in archived.ListGeneric())
+            {
+                var file = (item is Far1ProviderEntry<object> entry) ? DescribeArchived(entry) : null;
+                if (file != null) files[file.Name.ToLowerInvariant()] = file;
+            }
+            foreach (var group in entries.Where(x => x.Key >= 256 && x.Value != null).GroupBy(x => x.Value.ToLowerInvariant()))
+            {
+                if (!files.TryGetValue(group.Key, out var file)) continue;
+                file.Kind = kind;
+                file.Guids = group.Select(x => (uint)x.Key).ToArray();
+                manifest.Files.Add(file);
+            }
+        }
+
+        /// <summary>Adds the skin files and custom animations that are loose, or came in an archive in Downloads.</summary>
+        private static void ListSkins(CoopManifest manifest, string extension)
+        {
+            var provider = new TS1SubProvider<object>(Content.Get().TS1Global, extension);
+            provider.Init();
+            foreach (var item in provider.ListGeneric())
+            {
+                var file = (item is FileContentReference<object> loose) ? DescribeLoose(loose.Filename) :
+                    (item is Far1ProviderEntry<object> entry) ? DescribeArchived(entry) : null;
+                if (file == null || !file.Download) continue;
+                file.Kind = CoopContentKind.Skin;
+                manifest.Files.Add(file);
+            }
+        }
+
+        private static CoopContentFile DescribeLoose(string path)
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > int.MaxValue) return null;
+            return new CoopContentFile
+            {
+                Name = Path.GetFileName(path),
+                Label = Path.GetFileName(path),
+                Download = true,
+                Size = (int)info.Length,
+                Path = path
+            };
+        }
+
+        private static CoopContentFile DescribeArchived(Far1ProviderEntry<object> entry)
+        {
+            var archivePath = ArchivePathField?.GetValue(entry.Archive) as string;
+            if (archivePath == null) return null;
+            var download = archivePath.Replace('\\', '/').IndexOf("/downloads/", StringComparison.OrdinalIgnoreCase) >= 0;
+            var name = BaseName(entry.FarEntry.Filename);
+            return new CoopContentFile
+            {
+                Name = name,
+                Label = download ? Path.GetFileName(archivePath) : ExpansionName(archivePath) ?? name,
+                Download = download,
+                Size = entry.FarEntry.DataLength,
+                Path = archivePath,
+                Offset = entry.FarEntry.DataOffset
+            };
+        }
+
+        //the game's folders for its expansion packs: ExpansionPack, ExpansionPack2...
+        private static readonly string[] ExpansionNames = { "Livin' Large", "House Party", "Hot Date", "Vacation", "Unleashed", "Superstar", "Makin' Magic" };
+
+        private static string ExpansionName(string path)
+        {
+            const string folder = "ExpansionPack";
+            foreach (var part in path.Replace('\\', '/').Split('/'))
+            {
+                if (!part.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) continue;
+                var number = 1;
+                if (part.Length > folder.Length && !int.TryParse(part.Substring(folder.Length), out number)) continue;
+                if (number >= 1 && number <= ExpansionNames.Length) return "the " + ExpansionNames[number - 1] + " expansion pack";
+            }
+            return null;
         }
 
         /// <summary>
@@ -108,30 +204,12 @@ namespace Simitone.Client.Network.Coop
             {
                 if (reference.Source == GameObjectSource.Standalone)
                 {
-                    //a loose file, which the game only reads from Downloads
-                    var info = new FileInfo(reference.FileName);
-                    if (!info.Exists || info.Length > int.MaxValue) return null;
-                    return new CoopContentFile
-                    {
-                        Name = Path.GetFileName(reference.FileName),
-                        Download = true,
-                        Size = (int)info.Length,
-                        Path = reference.FileName
-                    };
+                    return DescribeLoose(reference.FileName); //which the game only reads from Downloads
                 }
                 if (reference.Source == GameObjectSource.Far)
                 {
                     if (!archiveEntries.TryGetValue((reference.FileName ?? "").ToLowerInvariant(), out var entry)) return null;
-                    var archivePath = ArchivePathField?.GetValue(entry.Archive) as string;
-                    if (archivePath == null) return null;
-                    return new CoopContentFile
-                    {
-                        Name = BaseName(entry.FarEntry.Filename),
-                        Download = archivePath.Replace('\\', '/').IndexOf("/downloads/", StringComparison.OrdinalIgnoreCase) >= 0,
-                        Size = entry.FarEntry.DataLength,
-                        Path = archivePath,
-                        Offset = entry.FarEntry.DataOffset
-                    };
+                    return DescribeArchived(entry);
                 }
             }
             catch (Exception) { }
@@ -149,16 +227,19 @@ namespace Simitone.Client.Network.Coop
         private static Dictionary<uint, GameObjectReference> Replaced = new Dictionary<uint, GameObjectReference>();
 
         /// <summary>
-        /// Makes this game take the given objects from the host's copies of their files (already saved at the
-        /// given paths) instead of its own, until <see cref="Restore"/>. They can be used on a lot straight away,
-        /// but are not added to this game's buy catalogue.
+        /// Makes this game use the host's copies of the given files (already saved at the given paths) instead of its
+        /// own, until <see cref="Restore"/>. Objects can be used on a lot straight away, but are not added to this
+        /// game's buy catalogue.
         /// </summary>
-        public static void Apply(List<KeyValuePair<CoopContentFile, string>> files)
+        public static void Apply(CoopManifest host, List<KeyValuePair<CoopContentFile, string>> files)
         {
+            CoopSurfaces.Apply(host, files);
+            CoopSkins.Apply(files);
             var objects = Content.Get().WorldObjects;
             var people = (objects as TS1ObjectProvider)?.PersonGUIDs;
             foreach (var pair in files)
             {
+                if (pair.Key.Kind != CoopContentKind.Object) continue;
                 //a file can define objects the host takes from elsewhere, so only the ones it listed
                 var wanted = new HashSet<uint>(pair.Key.Guids);
                 var iff = new IffFile(pair.Value);
@@ -198,10 +279,12 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>
-        /// Puts this game's own objects back.
+        /// Puts this game's own files back.
         /// </summary>
         public static void Restore()
         {
+            CoopSurfaces.Restore();
+            CoopSkins.Restore();
             if (Replaced.Count == 0) return;
             var objects = Content.Get().WorldObjects;
             foreach (var pair in Replaced)

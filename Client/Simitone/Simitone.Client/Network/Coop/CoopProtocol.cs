@@ -16,12 +16,14 @@ namespace Simitone.Client.Network.Coop
         Hello = 1,        //int32 protocol version, string player name
         Command = 2,      //a serialized VMNetCommand
         SpeedRequest = 3, //byte speed (0 pause, 1-3 as on the clock)
-        ContentRequest = 4, //int32 n, int32[n] indices into the host's manifest of object files to send
+        ContentRequest = 4, //int32 n, int32[n] indices into the host's manifest of files to send
         Ready = 5,        //empty: the guest has what it needs and can be given the lot
         HouseRequest = 6, //int32 n, string[n] names of house files to send
         CasEdit = 7,      //a packed CoopCasState: the family in Create-a-Family as the guest, holding control, has changed it
         CasRelease = 8,   //empty: the guest gives control of Create-a-Family back to the host
         Pointer = 9,      //float32 x, float32 y, byte shown: where the guest's mouse is on the neighbourhood picture
+
+        ModReport = 10,   //a packed CoopModReport: how the guest's mods differ from the host's. Not sent if they do not
 
         //host -> guest
         Welcome = 16,     //uint32 the guest's player ID in the VM, string host game version, int32 n, byte[n] a packed CoopManifest
@@ -40,6 +42,8 @@ namespace Simitone.Client.Network.Coop
 
         //either way
         Ping = 29,        //empty: sent when there is nothing else to say, so a dead connection can be told from a quiet one
+
+        ModAnswer = 30,   //byte: from a guest, whether its player agrees to play with different mods. From the host, 1: both do
 
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
@@ -65,7 +69,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 12;
+        public const int Version = 13;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 

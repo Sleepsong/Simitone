@@ -7,16 +7,26 @@ using System.Security.Cryptography;
 
 namespace Simitone.Client.Network.Coop
 {
+    public enum CoopContentKind : byte
+    {
+        Object = 0,
+        Floor = 1,
+        Wallpaper = 2,
+        Skin = 3 //a part of one: a texture, a mesh or what ties them together. Also custom animations
+    }
+
     /// <summary>
-    /// One file of a game that defines objects: a loose .iff, or an entry in one of the game's .far archives.
+    /// One file of a game that both players need to have: a loose file, or an entry in one of the game's .far archives.
     /// </summary>
     public class CoopContentFile
     {
         public string Name;    //the file's name, without folders. Patches are matched to objects by this
-        public bool Download;  //custom content from the Downloads folder, rather than part of the game itself
+        public string Label = ""; //what to call it when telling players: the archive or expansion pack it is in, or its name
+        public CoopContentKind Kind;
+        public bool Download;  //can be custom content, rather than being in one of the archives of the game itself
         public int Size;
         public byte[] Hash;    //fingerprint of the file's bytes (see CoopContent.HashOf)
-        public uint[] Guids = new uint[0]; //the objects this game takes from the file
+        public uint[] Guids = new uint[0]; //the objects this game takes from the file, or for a floor or wallpaper, its number
 
         //where the bytes are on this machine. Not sent.
         public string Path;
@@ -32,7 +42,7 @@ namespace Simitone.Client.Network.Coop
     }
 
     /// <summary>
-    /// Every object file of a game, as sent by the host for guests to compare their own against.
+    /// Every object, floor and wallpaper file of a game and its loose skins, as sent by the host for guests to compare their own against.
     /// </summary>
     public class CoopManifest
     {
@@ -52,6 +62,8 @@ namespace Simitone.Client.Network.Coop
                     foreach (var file in Files)
                     {
                         writer.Write(file.Name);
+                        writer.Write(file.Label ?? "");
+                        writer.Write((byte)file.Kind);
                         writer.Write(file.Download);
                         writer.Write(file.Size);
                         writer.Write(file.Hash, 0, CoopContent.HashSize);
@@ -75,6 +87,9 @@ namespace Simitone.Client.Network.Coop
                 {
                     var file = new CoopContentFile();
                     file.Name = reader.ReadString();
+                    file.Label = reader.ReadString();
+                    file.Kind = (CoopContentKind)reader.ReadByte();
+                    if (file.Kind > CoopContentKind.Skin) throw new InvalidDataException("Bad file kind");
                     file.Download = reader.ReadBoolean();
                     file.Size = reader.ReadInt32();
                     file.Hash = reader.ReadBytes(CoopContent.HashSize);
@@ -91,12 +106,12 @@ namespace Simitone.Client.Network.Coop
     }
 
     /// <summary>
-    /// What a guest has to do before it can play on a host: nothing, fetch some files, or give up.
+    /// What a guest has to do before it can play on a host: nothing, use some of its files, or give up.
     /// </summary>
     public class CoopContentPlan
     {
-        /// <summary>Why this game cannot join, or null if it can.</summary>
-        public string Problem;
+        /// <summary>How the two games' mods differ, for the players to see and decide on.</summary>
+        public CoopModReport Report = new CoopModReport();
         /// <summary>Indices into the host's manifest of the files this game must use in place of its own.</summary>
         public List<int> Needed = new List<int>();
     }
@@ -135,67 +150,110 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>
-        /// Works out which of the host's object files a guest needs. The aim is that every object the host has
-        /// runs from identical bytes on both sides:
+        /// Works out which of the host's files a guest needs, and what to tell the players. The aim is that everything
+        /// the host has runs from identical bytes on both sides:
         ///  - a host file the guest has an identical copy of is fine, wherever each side keeps it;
-        ///  - custom content the guest lacks, or has a different version of, is fetched;
+        ///  - custom content the guest lacks, or has a different version of, is borrowed;
         ///  - a built-in object the guest has a different copy of (it has its own download replacing it, or
-        ///    the two games load their archives in a different order) is fetched too;
+        ///    the two games load their archives in a different order) is borrowed too;
         ///  - built-in objects the guest lacks altogether mean an expansion pack is missing. Objects alone would
         ///    not make that work, so the guest cannot join.
-        /// Objects only the guest has do not matter.
+        /// What only the guest has is not used while playing together.
         /// </summary>
         public static CoopContentPlan Compare(CoopManifest host, CoopManifest local)
         {
+            var plan = new CoopContentPlan();
+            var report = plan.Report;
+            CompareObjects(host, local, plan);
+            CompareNamed(host, local, plan);
+            //the parts of a skin mostly share their name, so naming its meshes as well would only repeat it
+            foreach (var list in new[] { report.GuestLacks, report.GuestDiffers, report.HostLacks })
+            {
+                if (list.Any(x => !IsPart(x))) list.RemoveAll(IsPart);
+            }
+            report.Tidy();
+            return plan;
+        }
+
+        private static bool IsPart(string name)
+        {
+            return name.EndsWith(".skn", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".cfp", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void CompareObjects(CoopManifest host, CoopManifest local, CoopContentPlan plan)
+        {
             var localByGuid = new Dictionary<uint, CoopContentFile>();
-            foreach (var file in local.Files)
+            foreach (var file in local.Files.Where(x => x.Kind == CoopContentKind.Object))
             {
                 foreach (var guid in file.Guids) localByGuid[guid] = file;
             }
 
-            var plan = new CoopContentPlan();
-            var missingGame = new List<string>();
-            var tooLarge = new List<string>();
+            var report = plan.Report;
+            var hostGuids = new HashSet<uint>();
             for (int i = 0; i < host.Files.Count; i++)
             {
                 var file = host.Files[i];
-                if (file.Guids.Length == 0) continue;
+                if (file.Kind != CoopContentKind.Object || file.Guids.Length == 0) continue;
+                hostGuids.UnionWith(file.Guids);
 
-                var present = 0;
-                var identical = true;
+                var different = new HashSet<CoopContentFile>(); //our files for the same objects
+                var lacking = false;
                 foreach (var guid in file.Guids)
                 {
-                    if (localByGuid.TryGetValue(guid, out var mine))
-                    {
-                        present++;
-                        if (!HashEquals(mine.Hash, file.Hash)) identical = false;
-                    }
-                    else identical = false;
+                    if (!localByGuid.TryGetValue(guid, out var mine)) lacking = true;
+                    else if (!HashEquals(mine.Hash, file.Hash)) different.Add(mine);
                 }
-                if (identical) continue;
+                if (!lacking && different.Count == 0) continue;
 
-                if (!file.Download && present == 0) missingGame.Add(file.Name);
-                else if (file.Size > MaxFileSize) tooLarge.Add(file.Name);
-                else plan.Needed.Add(i);
+                if (!file.Download && !file.Guids.Any(localByGuid.ContainsKey)) report.GuestMustInstall.Add(file.Label);
+                else if (file.Size > MaxFileSize) report.GuestMustInstall.Add(file.Label);
+                else
+                {
+                    plan.Needed.Add(i);
+                    var replacement = different.FirstOrDefault(x => x.Download);
+                    if (file.Download && replacement == null) report.GuestLacks.Add(file.Label); //ours is the game's own, if any
+                    else if (!file.Download && replacement != null) report.HostLacks.Add(replacement.Label); //a mod of ours replaces it
+                    else report.GuestDiffers.Add(file.Download ? file.Label : file.Name);
+                }
             }
-
-            if (missingGame.Count > 0)
+            foreach (var file in local.Files)
             {
-                plan.Problem = "This game is missing " + missingGame.Count + " of the built-in object files in the host's game (" +
-                    Sample(missingGame) + "). That usually means the host has an expansion pack this game does not. " +
-                    "Both players need the same expansion packs.";
+                if (file.Kind == CoopContentKind.Object && file.Download && file.Guids.Length > 0 && !file.Guids.Any(hostGuids.Contains)) report.HostLacks.Add(file.Label);
             }
-            else if (tooLarge.Count > 0)
-            {
-                plan.Problem = tooLarge.Count + " of the host's object files " + (tooLarge.Count == 1 ? "is" : "are") +
-                    " too large to send (" + Sample(tooLarge) + "). Install " + (tooLarge.Count == 1 ? "it" : "them") + " in this game to join.";
-            }
-            return plan;
         }
 
-        private static string Sample(List<string> names)
+        /// <summary>Compares everything but objects, which the game knows by the names of their files.</summary>
+        private static void CompareNamed(CoopManifest host, CoopManifest local, CoopContentPlan plan)
         {
-            return string.Join(", ", names.Take(3)) + (names.Count > 3 ? "..." : "");
+            var mine = new Dictionary<string, CoopContentFile>();
+            foreach (var file in local.Files) if (file.Kind != CoopContentKind.Object) mine[NameKey(file)] = file;
+
+            var report = plan.Report;
+            var hostNames = new HashSet<string>();
+            for (int i = 0; i < host.Files.Count; i++)
+            {
+                var file = host.Files[i];
+                if (file.Kind == CoopContentKind.Object) continue;
+                hostNames.Add(NameKey(file));
+                mine.TryGetValue(NameKey(file), out var own);
+                if (own != null && HashEquals(own.Hash, file.Hash)) continue;
+
+                if ((!file.Download && own == null) || file.Size > MaxFileSize) report.GuestMustInstall.Add(file.Label);
+                else
+                {
+                    plan.Needed.Add(i);
+                    ((own == null) ? report.GuestLacks : report.GuestDiffers).Add(file.Download ? file.Label : file.Name);
+                }
+            }
+            foreach (var pair in mine)
+            {
+                if (pair.Value.Download && !hostNames.Contains(pair.Key)) report.HostLacks.Add(pair.Value.Label);
+            }
+        }
+
+        private static string NameKey(CoopContentFile file)
+        {
+            return (int)file.Kind + "|" + file.Name.ToLowerInvariant();
         }
 
         /// <summary>

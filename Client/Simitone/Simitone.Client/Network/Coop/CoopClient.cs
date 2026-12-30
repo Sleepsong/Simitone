@@ -13,9 +13,9 @@ namespace Simitone.Client.Network.Coop
     /// A guest's side of a co-op session. Connects to a host, then feeds the host's ticks to the
     /// guest's driver and the guest's commands to the host. Polled on the game thread via <see cref="Update"/>.
     ///
-    /// Before it is given the lot, the guest compares the host's object files with its own and fetches the
-    /// ones it lacks or has a different copy of (see <see cref="CoopContent"/>). Fetched files are kept in
-    /// <see cref="CacheDir"/>, so each is only ever sent once.
+    /// Before it is given the lot, the guest compares the host's files with its own (see <see cref="CoopContent"/>).
+    /// If they differ, both players are told how and have to agree to go on; the guest then fetches the ones it
+    /// lacks or has a different copy of. Fetched files are kept in <see cref="CacheDir"/>, so each is only ever sent once.
     /// </summary>
     public class CoopClient
     {
@@ -35,6 +35,11 @@ namespace Simitone.Client.Network.Coop
         /// Fired once with (0, total, n) before the first file, then after each one.
         /// </summary>
         public event Action<long, long, int> OnContentProgress;
+        /// <summary>
+        /// This game's mods differ from the host's, in the way given. The session waits for <see cref="AnswerMods"/>,
+        /// and for the host's player to agree too. Not fired if the two cannot play together at all.
+        /// </summary>
+        public event Action<CoopModReport> OnModsDiffer;
         /// <summary>The session ended. The string says why, and is empty if we left ourselves.</summary>
         public event Action<string> OnClosed;
         /// <summary>A command the host sent to this guest alone (a serialized VMNetCommand).</summary>
@@ -66,10 +71,10 @@ namespace Simitone.Client.Network.Coop
         public string CacheDir;
 
         /// <summary>
-        /// Called once all the host's files this game needs are on disk, with each file's manifest entry and
-        /// where it is, to make the game use them. Throwing ends the session.
+        /// Called once all the host's files this game needs are on disk, with the
+        /// host's manifest and, for each file, its entry there and where it is on disk, to make the game use them. Throwing ends the session.
         /// </summary>
-        public Action<List<KeyValuePair<CoopContentFile, string>>> ApplyContent;
+        public Action<CoopManifest, List<KeyValuePair<CoopContentFile, string>>> ApplyContent;
 
         /// <summary>How many object files had to be fetched from the host (the rest were already in the cache).</summary>
         public int ContentFilesFetched { get; private set; }
@@ -80,6 +85,7 @@ namespace Simitone.Client.Network.Coop
         private readonly List<KeyValuePair<CoopContentFile, string>> ContentInPlace = new List<KeyValuePair<CoopContentFile, string>>();
         private readonly HashSet<int> ContentAwaited = new HashSet<int>();
         private long ContentBytesTotal, ContentBytesDone;
+        private bool ModsAsked; //told the host how our mods differ, and not yet told that both players agree
         private byte[] PendingWorld; //the neighbourhood for the lot state in the next Tick frame
         private string PendingEnd; //set by the driver mid-tick; the session ends on the next Update
 
@@ -103,6 +109,12 @@ namespace Simitone.Client.Network.Coop
                 PendingEnd = driver.CloseString ?? "The game lost sync with the host.";
             };
             Driver = driver;
+        }
+
+        /// <summary>Tells the host whether this player agrees to play although the mods differ. If not, the host ends the session.</summary>
+        public void AnswerMods(bool agree)
+        {
+            if (ModsAsked) Connection?.Send(CoopFrameKind.ModAnswer, new byte[] { (byte)(agree ? 1 : 0) });
         }
 
         /// <summary>Create-a-Family: sends the family as we, holding control, have changed it.</summary>
@@ -237,6 +249,11 @@ namespace Simitone.Client.Network.Coop
                         PendingWelcome = frame.Data;
                         if (LocalContent.IsCompleted) HandleWelcome();
                         break;
+                    case CoopFrameKind.ModAnswer:
+                        if (!ModsAsked) break;
+                        ModsAsked = false;
+                        FetchContent();
+                        break;
                     case CoopFrameKind.ContentFile:
                         if (PlayerID == 0 && HostContent != null) HandleContentFile(frame.Data);
                         break;
@@ -345,7 +362,7 @@ namespace Simitone.Client.Network.Coop
             PendingWelcome = null;
             if (LocalContent.IsFaulted || LocalContent.IsCanceled)
             {
-                End("This game could not read its own objects to compare them with the host's.");
+                End("This game could not read its own files to compare them with the host's.");
                 return;
             }
 
@@ -366,12 +383,6 @@ namespace Simitone.Client.Network.Coop
                 End("The host sent a reply this game could not read.");
                 return;
             }
-            if (plan.Problem != null)
-            {
-                End(plan.Problem);
-                return;
-            }
-
             foreach (var index in plan.Needed)
             {
                 var file = HostContent.Files[index];
@@ -387,6 +398,21 @@ namespace Simitone.Client.Network.Coop
                 }
             }
 
+            if (plan.Report.Any)
+            {
+                //nothing is sent, or changed in this game, until both players have agreed to it. If the two
+                //cannot play together at all, the host ends the session, so that it can tell its player why too
+                ModsAsked = true;
+                plan.Report.FetchSize = ContentBytesTotal;
+                Connection?.Send(CoopFrameKind.ModReport, plan.Report.Pack());
+                if (plan.Report.CanSync) OnModsDiffer?.Invoke(plan.Report);
+                return;
+            }
+            FetchContent();
+        }
+
+        private void FetchContent()
+        {
             if (ContentAwaited.Count == 0)
             {
                 FinishJoin();
@@ -394,7 +420,7 @@ namespace Simitone.Client.Network.Coop
             }
             if (CacheDir == null)
             {
-                End("The host has " + ContentAwaited.Count + " objects this game lacks, and there is nowhere to keep them.");
+                End("The host has " + ContentAwaited.Count + " files this game lacks, and there is nowhere to keep them.");
                 return;
             }
 
@@ -421,7 +447,7 @@ namespace Simitone.Client.Network.Coop
             //the fingerprint is also the file's place in the cache, so it has to be what the host said
             if (length != file.Size || !CoopContent.HashEquals(CoopContent.HashOf(data, 4, length), file.Hash))
             {
-                End("An object from the host (" + file.Name + ") did not arrive as the host described it. " +
+                End("A file from the host (" + file.Name + ") did not arrive as the host described it. " +
                     "It may have changed on the host since the session began.");
                 return;
             }
@@ -439,7 +465,7 @@ namespace Simitone.Client.Network.Coop
             }
             catch (Exception e)
             {
-                End("An object from the host could not be saved to " + path + ".\n\n" + e.Message);
+                End("A file from the host could not be saved to " + path + ".\n\n" + e.Message);
                 return;
             }
 
@@ -458,11 +484,11 @@ namespace Simitone.Client.Network.Coop
         {
             try
             {
-                if (ContentInPlace.Count > 0) ApplyContent?.Invoke(ContentInPlace);
+                ApplyContent?.Invoke(HostContent, ContentInPlace); //even without files: ours may be numbered differently
             }
             catch (Exception e)
             {
-                End("The host's objects could not be loaded.\n\n" + e.Message);
+                End("The host's mods could not be loaded.\n\n" + e.Message);
                 return;
             }
             PlayerID = WelcomeID;

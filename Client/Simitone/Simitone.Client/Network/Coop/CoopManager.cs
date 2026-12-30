@@ -106,9 +106,11 @@ namespace Simitone.Client.Network.Coop
             session.Content = CoopContentScanner.BuildLocalAsync();
             session.ReadHouse = CoopWorld.ReadHouse;
             session.Greeting = Greet;
+            session.OnModsDiffer += HostModsDiffer;
+            session.OnModsDropped += HostModsDropped;
             session.OnContentRequest += (name, files, bytes) =>
             {
-                Console.WriteLine("COOP sending " + files + " object files (" + FormatSize(bytes) + ") to " + (name == "" ? "a guest" : name));
+                Console.WriteLine("COOP sending " + files + " files (" + FormatSize(bytes) + ") to " + (name == "" ? "a guest" : name));
             };
             session.OnSpeedRequest += (speed) =>
             {
@@ -151,6 +153,8 @@ namespace Simitone.Client.Network.Coop
         public static void StopHosting()
         {
             if (Host == null) return;
+            foreach (var dialog in new List<UIMobileAlert>(ModDialogs.Values)) dialog.Close();
+            ModDialogs.Clear();
             Host.Shutdown();
             Host = null;
             Pointers.Clear();
@@ -557,23 +561,24 @@ namespace Simitone.Client.Network.Coop
         {
             if (Guest != null || Host != null) return;
             var guest = new CoopClient();
-            //the host's objects are compared with ours, and the ones we lack are fetched into the cache
+            //the host's files are compared with ours, and the ones we lack are fetched into the cache if both players agree
             guest.LocalContent = CoopContentScanner.BuildLocalAsync();
             guest.CacheDir = CoopContentScanner.ObjectCacheDir;
             guest.ApplyContent = CoopContentScanner.Apply;
+            guest.OnModsDiffer += (report) => GuestModsDiffer(guest, report);
             var lastPercent = -1;
             guest.OnContentProgress += (done, total, filesLeft) =>
             {
                 var percent = (total == 0) ? 100 : (int)(done * 100 / total);
-                if (done == 0) Console.WriteLine("COOP fetching " + filesLeft + " object files from the host (" + FormatSize(total) + ")");
+                if (done == 0) Console.WriteLine("COOP fetching " + filesLeft + " files from the host (" + FormatSize(total) + ")");
                 else if (percent / 10 != lastPercent / 10) Console.WriteLine("COOP fetched " + percent + "%");
                 lastPercent = percent;
-                Status = "Fetching the host's objects: " + FormatSize(done) + " of " + FormatSize(total) + " (" + filesLeft + " files to go)";
+                Status = "Fetching the host's mods: " + FormatSize(done) + " of " + FormatSize(total) + " (" + filesLeft + " files to go)";
             };
             guest.OnWelcome += () =>
             {
                 Console.WriteLine("COOP joined as player " + guest.PlayerID +
-                    ((guest.ContentFilesFetched > 0) ? " after fetching " + guest.ContentFilesFetched + " object files" : ""));
+                    ((guest.ContentFilesFetched > 0) ? " after fetching " + guest.ContentFilesFetched + " files" : ""));
                 Status = "Waiting for the host...";
             };
             guest.OnDirect += (data) =>
@@ -632,6 +637,98 @@ namespace Simitone.Client.Network.Coop
             guest.Connect(address, GlobalSettings.Default.LastUser ?? "");
         }
 
+        #region Different mods
+
+        private const string FullListName = "mod-differences.txt";
+
+        private static readonly Dictionary<uint, UIMobileAlert> ModDialogs = new Dictionary<uint, UIMobileAlert>(); //on the host, by guest
+        private static UIMobileAlert GuestModDialog;
+
+        /// <summary>The host's part: says how a guest's mods differ, and asks whether to play all the same.</summary>
+        private static void HostModsDiffer(uint guestID, string name, CoopModReport report)
+        {
+            var who = string.IsNullOrWhiteSpace(name) ? "A friend" : name;
+            var names = DescribeMods(report, true, name);
+            if (!report.CanSync)
+            {
+                ShowNotice(who + " tried to join, but cannot: their game lacks something yours has, and it cannot be sent. Both players need to have it installed.\n\n" + names);
+                return;
+            }
+            var session = Host;
+            ModDialogs[guestID] = AskAboutMods(who + " wants to join, but your mods are not the same.\n\n" + names + "\n\n" +
+                "If you both choose Sync, " + who + " plays with your mods until they leave" +
+                ((report.FetchSize > 0) ? ". The files they need (" + FormatSize(report.FetchSize) + ") are downloaded once and kept for next time" : ". There is nothing to download") +
+                ". Their own mods are not changed. If not, the connection is cancelled.", (agree) =>
+            {
+                ModDialogs.Remove(guestID);
+                Console.WriteLine("COOP the host " + (agree ? "agreed to sync mods" : "declined to sync mods"));
+                session?.AnswerMods(guestID, agree);
+            });
+        }
+
+        private static void HostModsDropped(uint guestID, string name, CoopModReport report, bool declined)
+        {
+            if (ModDialogs.Remove(guestID, out var dialog)) dialog.Close();
+            var who = string.IsNullOrWhiteSpace(name) ? "The friend who was joining" : name;
+            ShowNotice(who + (declined ? " chose not to sync mods, so the connection was cancelled." : " left before you both agreed to sync mods.") +
+                "\n\n" + DescribeMods(report, true, name));
+        }
+
+        private static void GuestModsDiffer(CoopClient guest, CoopModReport report)
+        {
+            Status = "Your mods and the host's are not the same (Esc to leave)";
+            GuestModDialog = AskAboutMods("Your mods and the host's are not the same.\n\n" + DescribeMods(report, false, null) + "\n\n" +
+                "If you both choose Sync, you play with the host's mods until you leave" +
+                ((report.FetchSize > 0) ? ". The files you need (" + FormatSize(report.FetchSize) + ") are downloaded once and kept for next time" : ". There is nothing to download") +
+                ". Your own mods are not changed. If not, the connection is cancelled.", (agree) =>
+            {
+                GuestModDialog = null;
+                Console.WriteLine("COOP this player " + (agree ? "agreed to sync mods" : "declined to sync mods"));
+                if (Guest != guest) return;
+                Status = agree ? "Waiting for the host to agree to sync mods... (Esc to leave)" : "Leaving...";
+                guest.AnswerMods(agree);
+            });
+        }
+
+        private static UIMobileAlert AskAboutMods(string message, Action<bool> answer)
+        {
+            UIMobileAlert alert = null;
+            alert = new UIMobileAlert(new UIAlertOptions()
+            {
+                Title = "Different Mods",
+                Message = message,
+                Width = Math.Max(500, 325 + (int)(message.Length / 3.5f)),
+                Buttons = new UIAlertButton[]
+                {
+                    new UIAlertButton(UIAlertButtonType.Yes, (btn) => { alert.Close(); answer(true); }, "Sync"),
+                    new UIAlertButton(UIAlertButtonType.Cancel, (btn) => { alert.Close(); answer(false); }, "Cancel")
+                }
+            });
+            UIScreen.GlobalShowDialog(alert, true);
+            return alert;
+        }
+
+        /// <summary>Who is missing what. If that is too much for a dialog, the rest goes in a file it points to.</summary>
+        private static string DescribeMods(CoopModReport report, bool toHost, string guestName)
+        {
+            var text = report.Describe(toHost, guestName);
+            Console.WriteLine("COOP mods differ. " + text.Replace("\n", " "));
+            if (!report.TooLongToShow) return text;
+            try
+            {
+                var path = System.IO.Path.Combine(CoopContentScanner.CacheRoot, FullListName);
+                System.IO.Directory.CreateDirectory(CoopContentScanner.CacheRoot);
+                System.IO.File.WriteAllText(path, report.Describe(toHost, guestName, true).Replace(": ", ":\n  ").Replace(", ", "\n  "));
+                return text + "\nThe full list is in " + path;
+            }
+            catch (Exception)
+            {
+                return text;
+            }
+        }
+
+        #endregion
+
         /// <summary>
         /// Leaves the session this game joined, and goes back to its own neighbourhood.
         /// </summary>
@@ -646,6 +743,8 @@ namespace Simitone.Client.Network.Coop
         private static void EndGuest()
         {
             Guest = null;
+            GuestModDialog?.Close();
+            GuestModDialog = null;
             Status = null;
             HousesAwaited.Clear();
             Pointers.Clear();

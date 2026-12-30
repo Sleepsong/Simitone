@@ -16,8 +16,9 @@ namespace Simitone.Client.Network.Coop
     /// the connected guests to the new lot's driver and they are sent its state.
     /// Everything except accepting connections and sending object files happens on the game thread, in <see cref="Update"/>.
     ///
-    /// A guest joins in steps: it says Hello, is sent a Welcome with this game's object files listed, asks
-    /// for the files it lacks (ContentRequest), and says Ready once it has them. Only then is it told where the
+    /// A guest joins in steps: it says Hello, is sent a Welcome with this game's files listed, and compares them with
+    /// its own. If they differ it says how (ModReport), and both players have to agree to go on (ModAnswer). It then
+    /// asks for the files it lacks (ContentRequest), and says Ready once it has them. Only then is it told where the
     /// host is (<see cref="Greeting"/>) and, if that is on a lot, given the lot.
     /// </summary>
     public class CoopHost
@@ -54,6 +55,15 @@ namespace Simitone.Client.Network.Coop
         public event Action<int> OnSpeedRequest;
         /// <summary>A guest joined (true) or left (false). The string is their name.</summary>
         public event Action<string, bool> OnGuestChange;
+        /// <summary>
+        /// A guest that is joining (an ID and their name) has different mods. The guest waits for <see cref="AnswerMods"/>
+        /// if the two can play together. If not, it has been turned away already.
+        /// </summary>
+        public event Action<uint, string, CoopModReport> OnModsDiffer;
+        /// <summary>
+        /// A guest whose mods differ no longer waits for this player's answer: they declined themselves (true), or left (false).
+        /// </summary>
+        public event Action<uint, string, CoopModReport, bool> OnModsDropped;
         /// <summary>A guest is being sent this many object files, of this many bytes. The string is their name.</summary>
         public event Action<string, int, long> OnContentRequest;
         /// <summary>A guest (by player ID) sent its changes to the family in Create-a-Family (a packed CoopCasState).</summary>
@@ -68,6 +78,12 @@ namespace Simitone.Client.Network.Coop
             public VMNetClient Client;
             public bool Ready;           //has its objects and is in Guests
             public bool AskedForContent; //one request per guest
+            public CoopModReport Report; //how its mods differ from ours, or null if it did not say they do
+            public bool GuestAgreed;     //to play although they do
+            public bool HostAgreed;
+            public bool TurnedAway;
+
+            public bool Undecided { get { return Report != null && !(GuestAgreed && HostAgreed); } }
         }
 
         //a guest is only sent more object files while less than this is waiting to go out to it
@@ -174,14 +190,30 @@ namespace Simitone.Client.Network.Coop
                         if (state == null) HandleHello(conn, frame.Data);
                         break;
                     case CoopFrameKind.ContentRequest:
-                        if (state != null && !state.Ready && !state.AskedForContent)
+                        if (state != null && !state.Ready && !state.AskedForContent && !state.Undecided && !state.TurnedAway)
                         {
                             state.AskedForContent = true;
                             HandleContentRequest(conn, state, frame.Data);
                         }
                         break;
+                    case CoopFrameKind.ModReport:
+                        if (state != null && !state.Ready && state.Report == null && !state.AskedForContent) HandleModReport(conn, state, frame.Data);
+                        break;
+                    case CoopFrameKind.ModAnswer:
+                        if (state == null || !state.Undecided || state.TurnedAway || frame.Data.Length != 1) break;
+                        if (frame.Data[0] == 1)
+                        {
+                            state.GuestAgreed = true;
+                            if (!state.Undecided) conn.Send(CoopFrameKind.ModAnswer, new byte[] { 1 });
+                        }
+                        else
+                        {
+                            TurnAway(conn, state, "The connection was cancelled, because your mods and the host's are not the same.");
+                            OnModsDropped?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, state.Report, true);
+                        }
+                        break;
                     case CoopFrameKind.Ready:
-                        if (state != null && !state.Ready)
+                        if (state != null && !state.Ready && !state.Undecided && !state.TurnedAway)
                         {
                             state.Ready = true;
                             Guests.Add(state.Client);
@@ -218,6 +250,11 @@ namespace Simitone.Client.Network.Coop
                         break;
                     case CoopFrameKind.Closed:
                         Connections.TryRemove(conn, out _);
+                        if (state != null && state.Undecided && !state.TurnedAway)
+                        {
+                            state.TurnedAway = true;
+                            OnModsDropped?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, state.Report, false);
+                        }
                         if (guest != null && Guests.Remove(guest))
                         {
                             if (Driver != null)
@@ -282,6 +319,47 @@ namespace Simitone.Client.Network.Coop
 
             //the guest answers with ContentRequest and then Ready, or leaves if it cannot play here
             conn.Send(CoopFrameKind.Welcome, CoopCompat.PackWelcome(id, GameVersion, PackedContent));
+        }
+
+        private void HandleModReport(CoopConnection conn, GuestState state, byte[] data)
+        {
+            try
+            {
+                state.Report = CoopModReport.Unpack(data);
+            }
+            catch (Exception)
+            {
+                conn.Close();
+                return;
+            }
+            if (!state.Report.CanSync) TurnAway(conn, state, "You cannot join, because your game lacks something the host's has and it cannot be sent. Both players need to have it installed.");
+            OnModsDiffer?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, state.Report);
+        }
+
+        /// <summary>
+        /// Whether this game's player agrees to play with a guest that has different mods. If not, the guest is turned away.
+        /// </summary>
+        public void AnswerMods(uint guestID, bool agree)
+        {
+            foreach (var conn in Connections.Keys)
+            {
+                var state = conn.Tag as GuestState;
+                if (state == null || state.Client.PersistID != guestID || !state.Undecided || state.TurnedAway) continue;
+                if (!agree)
+                {
+                    TurnAway(conn, state, "The host cancelled the connection, because your mods and theirs are not the same.");
+                    return;
+                }
+                state.HostAgreed = true;
+                if (!state.Undecided) conn.Send(CoopFrameKind.ModAnswer, new byte[] { 1 });
+                return;
+            }
+        }
+
+        private void TurnAway(CoopConnection conn, GuestState state, string why)
+        {
+            state.TurnedAway = true;
+            Reject(conn, why + "\n\n" + state.Report.Describe(false, null));
         }
 
         private void HandleContentRequest(CoopConnection conn, GuestState state, byte[] data)
