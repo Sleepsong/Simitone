@@ -161,7 +161,7 @@ namespace Simitone.Client.UI.Panels
                 LotDescription.Caption = GameFacade.Strings.GetString("134", "0", new string[] {
                     Content.Get().Neighborhood.MainResource.Get<FAMs>(family.ChunkID)?.GetString(0) ?? "?",
                     "§" + (family.ValueInArch + family.Budget).ToString("##,#0"), //should include lot value eventually
-                    family.FamilyFriends.ToString()
+                    Content.Get().Neighborhood.CountFamilyFriends(family).ToString()
                     });
 
                 LotDescription.CaptionStyle.Color = UIStyle.Current.SecondaryText;

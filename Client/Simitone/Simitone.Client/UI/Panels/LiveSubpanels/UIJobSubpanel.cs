@@ -22,6 +22,7 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
         public UIMotiveBar PerformanceBar;
         public UILabel JobTitle;
         public UILabel SalaryTitle;
+        public UILabel PromotionTitle; //the next job, and the friends it takes
         public UITwoStateButton CareerButton;
 
         private JobLevel LastJobLevel;
@@ -60,14 +61,20 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
 
             JobTitle = new UILabel();
             JobTitle.Caption = "Subway Musician";
-            JobTitle.Position = new Vector2(18, 71);
+            JobTitle.Position = new Vector2(18, 60);
             InitLabel(JobTitle);
 
             SalaryTitle = new UILabel();
             SalaryTitle.Caption = "Salary: §90";
-            SalaryTitle.Position = new Vector2(18, 94);
+            SalaryTitle.Position = new Vector2(18, 80);
             InitLabel(SalaryTitle);
             SalaryTitle.CaptionStyle.Color = UIStyle.Current.BtnActive;
+
+            PromotionTitle = new UILabel();
+            PromotionTitle.Caption = "";
+            PromotionTitle.Position = new Vector2(18, 102);
+            InitLabel(PromotionTitle);
+            PromotionTitle.CaptionStyle.Size = 12;
 
             CareerButton = new UITwoStateButton(Content.Get().CustomUI.Get("blank_blue.png").Get(GameFacade.GraphicsDevice));
             CareerButton.Position = new Vector2(20, 15);
@@ -124,12 +131,16 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
                     PerformanceBar.Visible = false;
                     PerformanceTitle.Visible = false;
 
+                    PromotionTitle.Caption = "";
+                    for (int i = 0; i < 6; i++) Skills[i].Needed = 0;
+
                     LastJobLevel = null;
                     LastPerformance = -200;
                 }
             }
             else
             {
+                level = (short)Math.Clamp((int)level, 0, job.JobLevels.Length - 1);
                 var myLevel = job.JobLevels[level];
 
                 if (myLevel != LastJobLevel)
@@ -147,14 +158,33 @@ namespace Simitone.Client.UI.Panels.LiveSubpanels
                     PerformanceBar.MotiveValue = performance;
                     LastPerformance = performance;
                 }
+                //the game checks the requirements of the job a Sim would be promoted to
+                var next = (level + 1 < Math.Min(10, job.JobLevels.Length)) ? job.JobLevels[level + 1] : null;
                 for (int i = 0; i < 6; i++)
-                    Skills[i].Needed = myLevel.MinRequired[i + 1] / 100;
+                    Skills[i].Needed = (next == null) ? 0 : next.MinRequired[i + 1] / 100;
+                if (next == null) SetPromotion("This is the top of the career.");
+                else
+                {
+                    var neigh = Content.Get().Neighborhood;
+                    var friends = neigh.CountFamilyFriends(neigh.GetFamily((ushort)sel.GetPersonData(VMPersonDataVariable.TS1FamilyNumber)));
+                    SetPromotion("Next: " + next.JobName + ((next.MinRequired[0] > 0) ? " (" + friends + " of " + next.MinRequired[0] + " friends)" : ""));
+                }
             }
 
             for (int i = 0; i < 6; i++)
             {
                 Skills[i].Value = sel.GetPersonData(SkillInd[i]) / 100;
             }
+        }
+
+        /// <summary>The line about the next job, small enough to stay clear of the skills.</summary>
+        private void SetPromotion(string text)
+        {
+            if (PromotionTitle.Caption == text) return;
+            PromotionTitle.Caption = text;
+            var style = PromotionTitle.CaptionStyle;
+            style.Size = 12;
+            while (style.Size > 8 && style.MeasureString(text).X > 308) style.Size--;
         }
 
         private string ToTime(int time)
