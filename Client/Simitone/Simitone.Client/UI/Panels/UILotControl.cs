@@ -89,6 +89,7 @@ namespace Simitone.Client.UI.Panels
         private int OldMX;
         private int OldMY;
         private bool FoundMe; //if false and avatar changes, center. Should center on join lot.
+        private bool CenterOnArrival; //our Sim is not on the lot yet (still in the car, say): center on them once they are
         private int GuestPickWait; //frames until a co-op guest without a Sim next looks for a free one
 
         public bool RMBScroll;
@@ -359,6 +360,47 @@ namespace Simitone.Client.UI.Panels
             });
             Parent.Remove(TS1NeighSelector);
             TS1NeighSelector = null;
+        }
+
+        private static bool IsOnLot(VMEntity entity)
+        {
+            var room = entity.WorldUI?.Room ?? 0;
+            return entity.Position != LotTilePos.OUT_OF_WORLD && room != 0 && room != 65531; //as World.CenterTo sees it
+        }
+
+        /// <summary>
+        /// Taking control of a Sim centers on them, but only if they are on the lot. After a trip home they are still
+        /// in the car, and the camera would be left wherever it was. Show the mailbox until they get out.
+        /// </summary>
+        private void WaitForArrival(VMEntity sim)
+        {
+            if (IsOnLot(sim)) return;
+            CenterOnLandmark();
+            CenterOnArrival = true;
+        }
+
+        private void CenterOnLandmark()
+        {
+            // Try to find mailbox first (GUIDs: 0xEF121974 or 0x1D95C9B0)
+            var landmark = vm.Entities.FirstOrDefault(x => x.Object.OBJ.GUID == 0xEF121974 || x.Object.OBJ.GUID == 0x1D95C9B0);
+
+            // If no mailbox, try to find any object that's placed on the lot (for community lots)
+            if (landmark == null)
+            {
+                landmark = vm.Entities.FirstOrDefault(x => x.Position != LotTilePos.OUT_OF_WORLD && x.Position.Level == 1);
+            }
+
+            if (landmark != null)
+            {
+                vm.Context.World.State.CenterTile = new Vector2(landmark.VisualPosition.X, landmark.VisualPosition.Y);
+            }
+            else
+            {
+                // Default to lot center
+                var lotSize = vm.Context.Architecture.Width;
+                vm.Context.World.State.CenterTile = new Vector2(lotSize / 2f, lotSize / 2f);
+            }
+            vm.Context.World.State.ScrollAnchor = null;
         }
 
         /// <summary>
@@ -836,6 +878,7 @@ namespace Simitone.Client.UI.Panels
                     // Send change control command to ensure sim is properly selected
                     // This sets PersistID, registers in ObjectQueries, sets Global 3, and centers camera
                     vm.SendCommand(new VMNetChangeControlCmd() { TargetID = ActiveEntity.ObjectID });
+                    WaitForArrival(ActiveEntity);
                     FoundMe = true;
                 }
 
@@ -860,6 +903,7 @@ namespace Simitone.Client.UI.Panels
                         // Send change control command to properly select this sim
                         // This sets PersistID, registers in ObjectQueries, sets Global 3, and centers camera
                         vm.SendCommand(new VMNetChangeControlCmd() { TargetID = fallbackAvatar.ObjectID });
+                        WaitForArrival(fallbackAvatar);
                         FoundMe = true;
                     }
                 }
@@ -867,30 +911,17 @@ namespace Simitone.Client.UI.Panels
                 // Fallback for empty lots (no avatars): center on mailbox, any placed object, or lot center
                 if (!FoundMe && vm.Context.ObjectQueries.Avatars.Count == 0)
                 {
-                    // Try to find mailbox first (GUIDs: 0xEF121974 or 0x1D95C9B0)
-                    var landmark = vm.Entities.FirstOrDefault(x => x.Object.OBJ.GUID == 0xEF121974 || x.Object.OBJ.GUID == 0x1D95C9B0);
-
-                    // If no mailbox, try to find any object that's placed on the lot (for community lots)
-                    if (landmark == null)
-                    {
-                        landmark = vm.Entities.FirstOrDefault(x => x.Position != LotTilePos.OUT_OF_WORLD && x.Position.Level == 1);
-                    }
-
-                    if (landmark != null)
-                    {
-                        vm.Context.World.State.CenterTile = new Vector2(landmark.VisualPosition.X, landmark.VisualPosition.Y);
-                    }
-                    else
-                    {
-                        // Default to lot center
-                        var lotSize = vm.Context.Architecture.Width;
-                        vm.Context.World.State.CenterTile = new Vector2(lotSize / 2f, lotSize / 2f);
-                    }
-                    vm.Context.World.State.ScrollAnchor = null;
+                    CenterOnLandmark();
                     FoundMe = true;
                 }
 
                 Queue.QueueOwner = ActiveEntity;
+            }
+
+            if (CenterOnArrival && ActiveEntity != null && IsOnLot(ActiveEntity))
+            {
+                World.CenterTo(ActiveEntity.WorldUI);
+                CenterOnArrival = false;
             }
 
             if (GotoObject == null) GotoObject = vm.Context.CreateObjectInstance(GOTO_GUID, LotTilePos.OUT_OF_WORLD, Direction.NORTH, true).Objects[0];
@@ -991,6 +1022,8 @@ namespace Simitone.Client.UI.Panels
                         if (!scrolled && GlobalSettings.Default.EdgeScroll && !state.TouchMode) scrolled = World.TestScroll(state);
                     }
                 }
+
+                if (scrolled) CenterOnArrival = false; //the player is looking around: leave the camera to them
 
                 if (state.MouseState.RightButton != ButtonState.Pressed)
                 {
