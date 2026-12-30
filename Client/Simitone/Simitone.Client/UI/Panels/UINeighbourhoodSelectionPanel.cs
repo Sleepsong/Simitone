@@ -177,8 +177,11 @@ namespace Simitone.Client.UI.Panels
             shad.Position = new Vector2(-24);
             Add(shad);
 
-            var bg = new UIImage(((ITextureRef)Provider.Get(config.Graphic)).Get(GameFacade.GraphicsDevice));
+            var bgTex = ((ITextureRef)Provider.Get(config.Graphic)).Get(GameFacade.GraphicsDevice);
+            var bg = new UIImage(bgTex);
             Add(bg);
+            //the original game ran at the map's size, so lots past its edges were simply off screen: clip them to it
+            var mapBounds = new Rectangle(0, 0, bgTex.Width, bgTex.Height);
             bg.ListenForMouse((evt, state) =>
             {
                 if (evt == UIMouseEventType.MouseDown && !ViewOnly) ResetZoom();
@@ -200,6 +203,7 @@ namespace Simitone.Client.UI.Panels
                 if (num == 99) continue;
                 var button = new UINeighborhoodHouseButton(num, HouseClicked, config.Scale);
                 button.Position = new Vector2(x, y);
+                button.MapBounds = mapBounds;
                 HousePositions[num] = button.Position;
                 buttons.Add(button);
             }
@@ -380,6 +384,9 @@ namespace Simitone.Client.UI.Panels
         private THMB Offsets;
         public float AlphaTime { get; set; }
 
+        /// <summary>The map picture's rectangle in the map's coordinates (this button's parent); the lot is clipped to it.</summary>
+        public Rectangle MapBounds;
+
         public UINeighborhoodHouseButton(int houseNumber, Action<int> selectionCallback, float scale)
         {
             if (houseNumber == 71) { }
@@ -426,9 +433,36 @@ namespace Simitone.Client.UI.Panels
             yOff2.Y -= Offsets.AddYOff / (HouseScale);
             if (AlphaTime > 0)
             {
-                DrawLocalTexture(batch, HouseOpenTex, null, new Vector2(-Offsets.Width, -Offsets.Height)/ HouseScale + yOff2, new Vector2(1f / HouseScale, 1f / HouseScale));
+                DrawOnMap(batch, HouseOpenTex, new Vector2(-Offsets.Width, -Offsets.Height) / HouseScale + yOff2, 1f / HouseScale, Color.White);
             }
-            DrawLocalTexture(batch, HouseTex, null, new Vector2(-Offsets.Width, -Offsets.Height) / HouseScale + yOff, new Vector2(1f / HouseScale, 1f / HouseScale), Color.White * (1 - AlphaTime));
+            DrawOnMap(batch, HouseTex, new Vector2(-Offsets.Width, -Offsets.Height) / HouseScale + yOff, 1f / HouseScale, Color.White * (1 - AlphaTime));
+        }
+
+        /// <summary>Draws a texture at a local position and scale, cropped to <see cref="MapBounds"/>.</summary>
+        private void DrawOnMap(UISpriteBatch batch, Texture2D tex, Vector2 local, float scale, Color color)
+        {
+            if (tex == null) return;
+            //in the map's coordinates
+            var left = X + local.X;
+            var top = Y + local.Y;
+            var right = left + tex.Width * scale;
+            var bottom = top + tex.Height * scale;
+            if (MapBounds.IsEmpty || (left >= MapBounds.Left && top >= MapBounds.Top && right <= MapBounds.Right && bottom <= MapBounds.Bottom))
+            {
+                DrawLocalTexture(batch, tex, null, local, new Vector2(scale), color);
+                return;
+            }
+            var cl = Math.Max(left, MapBounds.Left);
+            var ct = Math.Max(top, MapBounds.Top);
+            var cr = Math.Min(right, MapBounds.Right);
+            var cb = Math.Min(bottom, MapBounds.Bottom);
+            if (cr <= cl || cb <= ct) return;
+            var sx = (int)Math.Floor((cl - left) / scale);
+            var sy = (int)Math.Floor((ct - top) / scale);
+            var sw = Math.Min(tex.Width - sx, (int)Math.Ceiling((cr - cl) / scale));
+            var sh = Math.Min(tex.Height - sy, (int)Math.Ceiling((cb - ct) / scale));
+            if (sw <= 0 || sh <= 0) return;
+            DrawLocalTexture(batch, tex, new Rectangle(sx, sy, sw, sh), local + new Vector2(sx, sy) * scale, new Vector2(scale), color);
         }
 
         public override void Removed()
