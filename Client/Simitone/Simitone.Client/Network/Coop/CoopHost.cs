@@ -345,6 +345,20 @@ namespace Simitone.Client.Network.Coop
             return ticket;
         }
 
+        /// <summary>The name to show for a guest: what they chose, with a number if someone here already goes by it.</summary>
+        private string UniqueName(string name, uint id)
+        {
+            if (name == "") return name;
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { HostName ?? "" };
+            foreach (var conn in Connections.Keys)
+            {
+                if (conn.Tag is GuestState other && other.Client.PersistID != id) taken.Add(other.Client.AvatarState.Name);
+            }
+            var result = name;
+            for (int i = 2; taken.Contains(result); i++) result = name + " " + i;
+            return result;
+        }
+
         private bool IsConnected(Ticket ticket)
         {
             foreach (var conn in Connections.Keys)
@@ -400,7 +414,7 @@ namespace Simitone.Client.Network.Coop
                 PersistID = id,
                 RemoteIP = conn.RemoteAddress,
                 NetHandle = conn,
-                AvatarState = new VMNetAvatarPersistState { Name = name, PersistID = id }
+                AvatarState = new VMNetAvatarPersistState { Name = UniqueName(name, id), PersistID = id }
             };
             conn.Tag = new GuestState { Client = guest, Ticket = ticket };
             using (var stream = new MemoryStream())

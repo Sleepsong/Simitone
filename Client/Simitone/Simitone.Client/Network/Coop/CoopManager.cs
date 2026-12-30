@@ -94,9 +94,22 @@ namespace Simitone.Client.Network.Coop
             return (text.Length > length) ? text.Substring(0, length) : text;
         }
 
+        public const int MaxNameLength = 20;
+
+        /// <summary>What this player is called in co-op. Empty if they have not said. Remembered in the game's settings.</summary>
+        public static string MyName
+        {
+            get { return CleanName(GlobalSettings.Default.LastUser); }
+            set
+            {
+                GlobalSettings.Default.LastUser = CleanName(value);
+                GlobalSettings.Default.Save();
+            }
+        }
+
         public static string CleanName(string name)
         {
-            return CleanText(name, 32);
+            return CleanText(name, 32); //longer than can be typed, to leave room for a number
         }
 
         /// <summary>What to call a player in the session, to start a sentence with.</summary>
@@ -300,7 +313,7 @@ namespace Simitone.Client.Network.Coop
             //what guests compare their own objects with, and fetch what they lack from
             session.Content = CoopContentScanner.BuildLocalAsync();
             session.ReadHouse = CoopWorld.ReadHouse;
-            session.HostName = CleanName(GlobalSettings.Default.LastUser);
+            session.HostName = MyName;
             session.Greeting = Greet;
             session.OnModsDiffer += HostModsDiffer;
             session.OnModsDropped += HostModsDropped;
@@ -853,7 +866,7 @@ namespace Simitone.Client.Network.Coop
             Status = (again ? "Rejoining " : "Joining ") + address + "...";
             screen.GuestHideNeighbourhood(); //our own neighbourhood: the host's replaces it
             Console.WriteLine("COOP joining " + address);
-            guest.Connect(address, GlobalSettings.Default.LastUser ?? "");
+            guest.Connect(address, MyName);
         }
 
         #region Rejoining

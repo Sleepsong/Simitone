@@ -36,7 +36,9 @@ namespace Simitone.Client.UI.Panels
             }
             set
             {
-                if (TextBox != null) TextBox.CurrentText = value;
+                if (TextBox == null) return;
+                TextBox.CurrentText = value;
+                TextBox.SelectionToEnd(); //else what is typed goes in front of it, and backspace does nothing
             }
         }
 

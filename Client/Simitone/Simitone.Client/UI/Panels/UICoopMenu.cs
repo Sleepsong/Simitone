@@ -56,16 +56,53 @@ namespace Simitone.Client.UI.Panels
             Present(new UIAlertOptions()
             {
                 Title = "Co-op",
+                Width = WideDialog,
                 Message = "Play this neighbourhood together with a friend.\n\n" +
                     "Host: your friend joins your game, and plays your neighbourhood and families with you.\n" +
-                    "Join: you play in a friend's game. Yours is left as it is, and comes back when you leave.",
+                    "Join: you play in a friend's game. Yours is left as it is, and comes back when you leave.\n\n" +
+                    ((CoopManager.MyName == "") ? "You have not chosen a name yet." : "Your name is " + CoopManager.MyName + "."),
                 Buttons = new UIAlertButton[]
                 {
-                    Button(UIAlertButtonType.Yes, "Host", StartHosting),
-                    Button(UIAlertButtonType.No, "Join", () => AskAddress(screen)),
+                    Button(UIAlertButtonType.Yes, "Host", () => WithName(StartHosting)),
+                    Button(UIAlertButtonType.OK, "Join", () => WithName(() => AskAddress(screen))),
+                    Button(UIAlertButtonType.No, "Change Name", () => AskName(() => ShowStart(screen))),
                     Button(UIAlertButtonType.Cancel, "Cancel", null)
                 }
             });
+        }
+
+        private static int WideDialog { get { return Math.Min(900, GameFacade.Screens.CurrentUIScreen.ScreenWidth); } } //room for two buttons side by side
+
+        /// <summary>Goes on once this player has a name, asking for one if need be.</summary>
+        private static void WithName(Action then)
+        {
+            if (CoopManager.MyName == "") AskName(then);
+            else then();
+        }
+
+        private static void AskName(Action then)
+        {
+            UIMobileAlert asking = null;
+            Present(new UIAlertOptions()
+            {
+                Title = "Your Name",
+                Message = "What should the other players see you as?",
+                TextEntry = true,
+                MaxChars = CoopManager.MaxNameLength,
+                Buttons = new UIAlertButton[]
+                {
+                    new UIAlertButton(UIAlertButtonType.OK, (btn) =>
+                    {
+                        var name = CoopManager.CleanName(asking?.ResponseText);
+                        if (name == "") return; //stay until there is one
+                        Close();
+                        CoopManager.MyName = name;
+                        then();
+                    }, "OK"),
+                    Button(UIAlertButtonType.Cancel, "Cancel", null)
+                }
+            }, CoopManager.MyName);
+            asking = Open;
         }
 
         private static void StartHosting()
