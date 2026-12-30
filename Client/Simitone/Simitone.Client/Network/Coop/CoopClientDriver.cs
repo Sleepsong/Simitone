@@ -151,12 +151,13 @@ namespace Simitone.Client.Network.Coop
                         var family = (sync.State.PlatformState as FSO.SimAntics.Model.TS1Platform.VMTS1LotState)?.CurrentFamily;
                         vm.TS1State.CurrentFamily = CoopWorld.ResolveFamily(family);
                     }
+                    //before loading, as the lot's screen is set up by it once it has loaded
+                    if (CoopWorld.AppliedWorld != null) sync.State.GlobalState[32] = CoopWorld.AppliedWorld.Simless;
                     vm.Load(sync.State);
                     //a question may be open on the host: the state has the object asking it, but not the rest
                     vm.GlobalBlockingDialog = null;
                     CoopServerDriver.RelinkDialog(vm);
                     vm.LastSpeedMultiplier = CoopWorld.AppliedWorld?.ResumeSpeed ?? 0;
-                    if (CoopWorld.AppliedWorld != null) vm.SetGlobalValue(32, CoopWorld.AppliedWorld.Simless);
                     LastTick = next.Tick.TickID;
                 }
                 else
