@@ -1255,13 +1255,25 @@ namespace Simitone.Client.UI.Screens
             fam.HeadOutfit = new FSO.SimAntics.Model.VMOutfitReference(new Outfit() { TS1AppearanceID = data.Head+".apr", TS1TextureID = data.HeadTex });
         }
 
+        /// <summary>
+        /// The build (fat, fit, skn or chd) of a Sim, going by the name of their body: b049mafit_01, say. Not every
+        /// outfit has something after the build, or an underscore at all.
+        /// </summary>
+        private static string BodyType(CASFamilyMember x)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(x.Body, "^[a-z]+[0-9]+[mfu][ac]?(fat|fit|skn|chd)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success) return match.Groups[1].Value;
+            var ind = x.Body.IndexOf("_");
+            if (ind >= 3) return x.Body.Substring(ind - 3, 3);
+            return (x.Gender > 1) ? "chd" : "fit";
+        }
+
         private SimTemplateCreateInfo CASToNeighGen(CASFamilyMember x)
         {
             var code = ((x.Gender & 1) == 0) ? "m" : "f";
             code += (x.Gender > 1) ? "c" : "a";
-            var ind = x.Body.IndexOf("_");
-            var bodyType = x.Body.Substring(ind - 3, 3);
-            code += bodyType;
+            code += BodyType(x);
             var info = new SimTemplateCreateInfo(code, x.SkinColor);
             info.Name = x.Name;
             info.Bio = x.Bio;
