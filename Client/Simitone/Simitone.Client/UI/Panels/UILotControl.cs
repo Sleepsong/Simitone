@@ -24,6 +24,7 @@ using FSO.LotView.Components;
 using Microsoft.Xna.Framework.Input;
 using FSO.LotView.Model;
 using FSO.SimAntics.Primitives;
+using Simitone.Client.Network.Coop;
 using FSO.SimAntics.NetPlay.Model.Commands;
 using FSO.SimAntics.Utils;
 using FSO.Common;
@@ -109,6 +110,13 @@ namespace Simitone.Client.UI.Panels
         // and that the code actually blocks further dialogs from appearing while waiting for a response.
         // If we are to implement controlling multiple sims, this must be changed.
         private UIMobileDialog BlockingDialog;
+        //in co-op everyone is shown most questions and messages, and it may be another player who answers
+        private bool BlockingShared; //the one in BlockingDialog is such
+        private bool BlockingVote;   //and is voted on
+        private readonly List<UIMobileDialog> ReadLater = new List<UIMobileDialog>(); //messages somebody else has put away already, for this player to read. Oldest first
+        private const int MaxReadLater = 4;
+        /// <summary>Co-op: this player has voted on the open question, and others have not.</summary>
+        public bool Voted { get; private set; }
         private UINeighborhoodSelectionPanel TS1NeighSelector;
         private ulong LastDialogID;
         private FSO.SimAntics.Model.VMDialogInfo HeldDialog; //co-op: an open question that is another player's to answer
@@ -199,43 +207,57 @@ namespace Simitone.Client.UI.Panels
         public static bool ShowSimanticsExceptions = true;
         void vm_OnDialog(FSO.SimAntics.Model.VMDialogInfo info)
         {
-            if (info != null && ((info.DialogID == LastDialogID && info.DialogID != 0 && info.Block))) return;
-            //in co-op a question goes to one player only: whoever controls the Sim it is about
-            if (info != null && info.Block && info.Title != "SimAntics Exception!")
+            var game = Parent as TS1GameScreen;
+            var coop = game != null && (game.IsCoopGuest || game.HasCoopGuests);
+            //(in co-op the same one can come up again before this player has put the first away)
+            if (!coop && info != null && ((info.DialogID == LastDialogID && info.DialogID != 0 && info.Block))) return;
+            var shared = false;
+            var vote = false;
+            if (info != null && info.Title != "SimAntics Exception!")
             {
-                HeldDialog = null;
-                if ((Parent as TS1GameScreen)?.AnswersDialogFor(info.Caller) == false)
+                var player = game?.DialogPlayer(info) ?? vm.MyUID;
+                shared = coop && player == 0;
+                vote = shared && info.Block && (info.Operand?.Type == VMDialogType.YesNo || info.Operand?.Type == VMDialogType.YesNoCancel);
+                if (info.Block)
                 {
-                    HeldDialog = info; //it may become ours yet: see UpdateHeldDialog
-                    return;
+                    HeldDialog = null;
+                    game?.HostDriver?.Ask(info, vote ? new string[] { info.Yes ?? "Yes", info.No ?? "No", info.Cancel ?? "Cancel" } : null);
+                    if (!shared && player != vm.MyUID)
+                    {
+                        EndQuestion();
+                        HeldDialog = info; //it may become ours yet: see UpdateHeldDialog
+                        return;
+                    }
                 }
+                else if (coop && info.JobSim != null && !shared && player != vm.MyUID) return; //somebody else's work
             }
             if (info != null && TestMode.HandleDialog(vm, info)) return;
             //return if same dialog as before, or not ours
-            if ((info == null || info.Block) && BlockingDialog != null)
-            {
-                //cancel current dialog because it's no longer valid
-                UIScreen.RemoveDialog(BlockingDialog);
-                LastDialogID = 0;
-                BlockingDialog = null;
-            }
+            if (info == null || info.Block) EndQuestion(); //what is on screen is no longer waited for
             if (info == null) return; //return if we're just clearing a dialog.
 
             if (!ShowSimanticsExceptions && info.Title == "SimAntics Exception!")
                 return;
 
+            UIMobileAlert alert = null;
+            var question = CoopServerDriver.QuestionID(info);
+            ButtonClickDelegate Answer(byte code)
+            {
+                return (btn) => DialogResponse(alert, question, code);
+            }
+
             var options = new UIAlertOptions
             {
                 Title = info.Title,
-                Message = info.Message,
+                Message = info.Message + (vote ? "\n\n(Every player votes on this.)" : ""),
                 Width = 325 + (int)(info.Message.Length / 3.5f),
                 Alignment = TextAlignment.Left,
                 TextSize = 12
             };
 
-            var b0Event = (info.Block) ? new ButtonClickDelegate(DialogButton0) : null;
-            var b1Event = (info.Block) ? new ButtonClickDelegate(DialogButton1) : null;
-            var b2Event = (info.Block) ? new ButtonClickDelegate(DialogButton2) : null;
+            var b0Event = (info.Block) ? Answer(0) : null;
+            var b1Event = (info.Block) ? Answer(1) : null;
+            var b2Event = (info.Block) ? Answer(2) : null;
 
             VMDialogType type = (info.Operand == null) ? VMDialogType.Message : info.Operand.Type;
 
@@ -319,13 +341,15 @@ namespace Simitone.Client.UI.Panels
                     return;
             }
 
-            var alert = new UIMobileAlert(options);
+            alert = new UIMobileAlert(options);
 
             UIScreen.GlobalShowDialog(alert, true);
 
             if (info.Block)
             {
                 BlockingDialog = alert;
+                BlockingShared = shared;
+                BlockingVote = vote;
                 LastDialogID = info.DialogID;
             }
 
@@ -442,6 +466,9 @@ namespace Simitone.Client.UI.Panels
                 UIScreen.RemoveDialog(BlockingDialog);
                 BlockingDialog = null;
             }
+            foreach (var dialog in ReadLater) UIScreen.RemoveDialog(dialog);
+            ReadLater.Clear();
+            Voted = false;
             if (TS1NeighSelector != null)
             {
                 TS1NeighSelector.ShowHouse(0);
@@ -450,22 +477,47 @@ namespace Simitone.Client.UI.Panels
             }
         }
 
-        private void DialogButton0(UIElement button) { DialogResponse(0); }
-        private void DialogButton1(UIElement button) { DialogResponse(1); }
-        private void DialogButton2(UIElement button) { DialogResponse(2); }
-
-        private void DialogResponse(byte code)
+        /// <summary>
+        /// The game no longer waits for the question on screen. A message everyone was shown stays for this player to read.
+        /// </summary>
+        private void EndQuestion()
         {
-            if (BlockingDialog == null || !(BlockingDialog is UIMobileAlert)) return;
-            BlockingDialog.Close();
-            var ma = (UIMobileAlert)BlockingDialog;
+            Voted = false;
             LastDialogID = 0;
+            if (BlockingDialog == null) return;
+            if (BlockingShared && !BlockingVote)
+            {
+                ReadLater.Add(BlockingDialog);
+                if (ReadLater.Count > MaxReadLater)
+                {
+                    UIScreen.RemoveDialog(ReadLater[0]);
+                    ReadLater.RemoveAt(0);
+                }
+            }
+            else UIScreen.RemoveDialog(BlockingDialog);
+            BlockingDialog = null;
+            BlockingShared = BlockingVote = false;
+        }
+
+        private void DialogResponse(UIMobileAlert alert, string question, byte code)
+        {
+            if (alert == null) return;
+            if (alert != BlockingDialog)
+            {
+                if (ReadLater.Remove(alert)) alert.Close();
+                return;
+            }
+            alert.Close();
+            LastDialogID = 0;
+            var text = alert.ResponseText ?? "";
             vm.SendCommand(new VMNetDialogResponseCmd
             {
                 ResponseCode = code,
-                ResponseText = (ma.ResponseText == null) ? "" : ma.ResponseText
+                ResponseText = CoopManager.InSession ? CoopServerDriver.MarkAnswer(question, text) : text
             });
+            Voted = BlockingVote;
             BlockingDialog = null;
+            BlockingShared = BlockingVote = false;
         }
 
         private void OnMouse(UIMouseEventType type, UpdateState state)
@@ -830,7 +882,13 @@ namespace Simitone.Client.UI.Panels
         /// <summary>Co-op: the Sim or object an open question is about that another player has to answer, or null.</summary>
         public FSO.SimAntics.VMEntity QuestionForOthers
         {
-            get { return (HeldDialog == null && !AskedBeforeArrival) ? null : vm.GlobalBlockingDialog; }
+            get
+            {
+                if (HeldDialog == null && !AskedBeforeArrival) return null;
+                var asking = vm.GlobalBlockingDialog;
+                if (asking == null || HeldDialog?.JobSim == null) return asking;
+                return vm.GetObjectById(HeldDialog.JobSim.ObjectID) ?? asking;
+            }
         }
 
         /// <summary>
@@ -853,10 +911,10 @@ namespace Simitone.Client.UI.Panels
                 HeldDialog = null; //answered
                 return;
             }
-            if ((Parent as TS1GameScreen)?.AnswersDialogFor(asking) != true) return;
+            HeldDialog.Caller = asking; //a new object, if the lot was reloaded since
+            if ((Parent as TS1GameScreen)?.AnswersDialog(HeldDialog) != true) return;
             var info = HeldDialog;
             HeldDialog = null;
-            info.Caller = asking; //a new object, if the lot was reloaded since
             vm_OnDialog(info);
         }
 
@@ -872,6 +930,7 @@ namespace Simitone.Client.UI.Panels
             }
             if (vm.GlobalBlockingDialog == null) AskedBeforeArrival = false;
             UpdateHeldDialog();
+            if (vm.GlobalBlockingDialog == null && (BlockingShared || Voted)) EndQuestion(); //somebody else answered, or the vote is over
 
             //handling smooth scaled zoom
             var camType = World.State.Cameras.ActiveType;

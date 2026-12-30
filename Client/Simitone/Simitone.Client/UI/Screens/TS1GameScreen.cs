@@ -22,6 +22,7 @@ using FSO.SimAntics.NetPlay;
 using FSO.SimAntics.NetPlay.Drivers;
 using FSO.SimAntics.NetPlay.Model;
 using FSO.SimAntics.NetPlay.Model.Commands;
+using FSO.SimAntics.Primitives;
 using FSO.SimAntics.Utils;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -486,6 +487,11 @@ namespace Simitone.Client.UI.Screens
                 var asked = LotControl.AskedBeforeArrival ? CoopProtocol.HostPlayerID : (IsCoopGuest ? CoopGuest.Players.Contains(owner) : HasCoopGuests && owner != 0) ? owner : CoopProtocol.HostPlayerID;
                 status = "Waiting for " + MidSentence(CoopManager.PlayerName(asked)) + " to answer a question" + ((question is VMAvatar) ? " for " + question.Name : "") + "...";
             }
+            if (status == null && vm != null && LotControl?.Voted == true)
+            {
+                var others = (IsCoopGuest ? CoopGuest.Players : new HashSet<uint>(CoopManager.Host?.GuestIDs() ?? new List<uint>())).Where(x => x != vm.MyUID).ToList();
+                status = "Waiting for " + ((others.Count == 1) ? MidSentence(CoopManager.PlayerName(others[0])) : "the others") + " to vote...";
+            }
             var news = CoopManager.RecentNews;
             return (status == null) ? news : (news == null) ? status : status + "\n" + news;
         }
@@ -594,18 +600,41 @@ namespace Simitone.Client.UI.Screens
         }
 
         /// <summary>
-        /// Whether this player is the one to be asked a blocking question (a chance card, where to travel...)
-        /// raised for this Sim. In co-op that is whoever controls the Sim, or the host if nobody does. The game
-        /// waits for everyone meanwhile, and whoever answers answers for all.
+        /// Whether this player is shown a question or message. The game waits for everyone while a question is open.
         /// </summary>
-        public bool AnswersDialogFor(VMEntity caller)
+        public bool AnswersDialog(VMDialogInfo info)
         {
-            if (!IsCoopGuest && !HasCoopGuests) return true;
-            var owner = caller?.PersistID ?? 0;
-            if (owner != 0 && owner == vm.MyUID) return true;
-            if (IsCoopGuest) return false;
-            return !((Driver as CoopServerDriver)?.IsConnectedPlayer(owner) ?? false);
+            var player = DialogPlayer(info);
+            return player == 0 || player == vm.MyUID;
         }
+
+        /// <summary>
+        /// The player a question or message is for, or 0 if it is for everyone. News of a Sim's job is for whoever plays
+        /// them. What only one player can answer (something to type, or pick from a list) is for whoever controls the Sim it is
+        /// about, or the host if nobody does. Everything else is for everyone.
+        /// </summary>
+        public uint DialogPlayer(VMDialogInfo info)
+        {
+            if (!IsCoopGuest && !HasCoopGuests) return vm.MyUID;
+            if (info.JobSim != null)
+            {
+                var sim = vm.GetObjectById(info.JobSim.ObjectID); //a new object, if the lot was reloaded since
+                return (sim == null) ? 0 : CoopPlayerOf(sim);
+            }
+            switch (info.Operand?.Type ?? VMDialogType.Message)
+            {
+                case VMDialogType.Message:
+                case VMDialogType.YesNo:
+                case VMDialogType.YesNoCancel:
+                case VMDialogType.Sims1Tutorial:
+                    return 0;
+            }
+            var owner = (info.Caller == null) ? 0 : CoopPlayerOf(info.Caller);
+            return (owner == 0) ? CoopProtocol.HostPlayerID : owner;
+        }
+
+        /// <summary>The driver of the lot being played, if this game hosts a session.</summary>
+        public CoopServerDriver HostDriver { get { return Driver as CoopServerDriver; } }
 
         /// <summary>
         /// True while we host and at least one guest is playing. Build and buy mode then leave the game running.

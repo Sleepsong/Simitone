@@ -75,6 +75,12 @@ namespace Simitone.Client.Network.Coop
             Host?.SendToGuests(CoopFrameKind.News, PackText(text), about);
         }
 
+        /// <summary>On the host: tells everyone, or everyone but one player.</summary>
+        public static void TellAll(string text, uint except = 0)
+        {
+            Announce(text, except);
+        }
+
         /// <summary>On the host: tells one guest.</summary>
         private static void Tell(uint guestID, string text)
         {

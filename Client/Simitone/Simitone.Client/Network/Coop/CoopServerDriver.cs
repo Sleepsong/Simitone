@@ -1,5 +1,6 @@
 using FSO.SimAntics;
 using FSO.SimAntics.Engine.TSOTransaction;
+using FSO.SimAntics.Model;
 using FSO.SimAntics.NetPlay.Drivers;
 using FSO.SimAntics.NetPlay.Model;
 using FSO.SimAntics.NetPlay.Model.Commands;
@@ -52,6 +53,126 @@ namespace Simitone.Client.Network.Coop
         /// <summary>Set while a lot is being loaded: whether it is one without a household (game global 32), to apply once it has.</summary>
         public bool? LoadingSimless;
         private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
+
+        #region The open question
+
+        private class Question
+        {
+            public string ID;
+            public short Sim;         //the Sim or object that asks
+            public string[] Options;  //what can be voted for, or null if one answer is enough
+            public HashSet<uint> Voters;
+            public readonly Dictionary<uint, byte> Votes = new Dictionary<uint, byte>();
+            public System.DateTime Until;
+        }
+
+        private const double VoteTime = 30; //seconds after the first vote before the rest no longer count
+        private const char IDMark = '\u0001';
+        private static readonly System.Random Coin = new System.Random();
+        private Question Asked;
+
+        /// <summary>The same for everyone who is shown this question, and different from the one before or after it.</summary>
+        public static string QuestionID(VMDialogInfo info)
+        {
+            return info.DialogID.ToString("x") + ":" + (info.Caller?.ObjectID ?? 0);
+        }
+
+        /// <summary>
+        /// The text to send with an answer. It says which question it is for: by the time it gets to the host,
+        /// somebody else may have answered that one, and another may be open.
+        /// </summary>
+        public static string MarkAnswer(string questionID, string text)
+        {
+            return IDMark + questionID + IDMark + text;
+        }
+
+        /// <summary>
+        /// The game now waits for this question to be answered. With options, everyone votes; otherwise the first answer counts.
+        /// </summary>
+        public void Ask(VMDialogInfo info, string[] options)
+        {
+            Asked = new Question
+            {
+                ID = QuestionID(info),
+                Sim = info.Caller?.ObjectID ?? 0,
+                Options = options,
+                Voters = new HashSet<uint>(GuestIDs) { CoopProtocol.HostPlayerID }
+            };
+        }
+
+        /// <summary>An answer from a player. Returns true if it goes on to the game, false if it was only a vote or too late.</summary>
+        private bool TakeAnswer(VMNetDialogResponseCmd answer)
+        {
+            var text = answer.ResponseText ?? "";
+            if (text.Length > 0 && text[0] == IDMark)
+            {
+                var end = text.IndexOf(IDMark, 1);
+                if (end < 0 || Asked == null || text.Substring(1, end - 1) != Asked.ID) return false;
+                answer.ResponseText = text.Substring(end + 1);
+            }
+            //only the first answer to a question counts. Another would find nothing to answer, and leave the
+            //game paused: the speed to go back to has been used up.
+            if (DialogAnswerPending || (VM.GlobalBlockingDialog == null && VM.LastSpeedMultiplier == 0)) return false;
+            if (Asked?.Options != null)
+            {
+                Vote(answer.ActorUID, answer.ResponseCode);
+                return false;
+            }
+            Asked = null;
+            DialogAnswerPending = true;
+            return true;
+        }
+
+        private void Vote(uint player, byte option)
+        {
+            if (option >= Asked.Options.Length || !Asked.Voters.Contains(player) || Asked.Votes.ContainsKey(player)) return;
+            if (Asked.Votes.Count == 0) Asked.Until = System.DateTime.UtcNow.AddSeconds(VoteTime);
+            Asked.Votes[player] = option;
+            if (Asked.Voters.Count > 1) CoopManager.TellAll(CoopManager.PlayerName(player) + " voted: " + Asked.Options[option], player);
+            CountVotes();
+        }
+
+        /// <summary>Gives the game its answer once everyone has voted, the rest could not change it, or they took too long.</summary>
+        private void CountVotes()
+        {
+            if (Asked?.Options == null || Asked.Votes.Count == 0 || DialogAnswerPending) return;
+            if (VM.GlobalBlockingDialog == null)
+            {
+                Asked = null; //the game gave up waiting
+                return;
+            }
+            var counts = new int[Asked.Options.Length];
+            foreach (var vote in Asked.Votes.Values) counts[vote]++;
+            var most = counts.Max();
+            var winners = Enumerable.Range(0, counts.Length).Where(x => counts[x] == most).ToList();
+            var second = (winners.Count > 1) ? most : counts.Where(x => x != most).DefaultIfEmpty(0).Max();
+            var missing = Asked.Voters.Count(x => IsConnectedPlayer(x) && !Asked.Votes.ContainsKey(x));
+            if (missing > 0 && System.DateTime.UtcNow < Asked.Until && most <= second + missing) return;
+
+            var winner = winners[0];
+            var why = "The vote: ";
+            if (winners.Count > 1)
+            {
+                //it is their Sim's business first
+                var owner = VM.GetObjectById(Asked.Sim)?.PersistID ?? 0;
+                if (IsConnectedPlayer(owner) && Asked.Votes.TryGetValue(owner, out var own) && winners.Contains(own))
+                {
+                    winner = own;
+                    why = "A tie, so " + CoopManager.PlayerName(owner) + " decides for their Sim: ";
+                }
+                else
+                {
+                    winner = winners[Coin.Next(winners.Count)];
+                    why = "A tie, decided by a coin toss: ";
+                }
+            }
+            if (Asked.Voters.Count > 1) CoopManager.TellAll(why + Asked.Options[winner]);
+            Asked = null;
+            DialogAnswerPending = true;
+            base.SendCommand(new VMNetDialogResponseCmd { ActorUID = VM.MyUID, ResponseCode = (byte)winner, ResponseText = "" });
+        }
+
+        #endregion
 
         /// <summary>Whether this command is about an object another player is moving.</summary>
         private bool IsHeld(uint actor, short objectID)
@@ -215,6 +336,7 @@ namespace Simitone.Client.Network.Coop
         {
             VM = vm;
             FixSimulationInfo(vm);
+            CountVotes();
             if (TicksSinceFreshSync < FRESH_SYNC_COOLDOWN) TicksSinceFreshSync++;
             if (vm.SpeedMultiplier >= 0 && vm.GlobalBlockingDialog != null && !vm.GlobalBlockingDialog.Dead)
             {
@@ -371,13 +493,7 @@ namespace Simitone.Client.Network.Coop
                 return;
             }
 
-            if (cmd is VMNetDialogResponseCmd && VM != null)
-            {
-                //only the first answer to a question counts. Another would find nothing to answer, and leave the
-                //game paused: the speed to go back to has been used up.
-                if (DialogAnswerPending || (VM.GlobalBlockingDialog == null && VM.LastSpeedMultiplier == 0)) return;
-                DialogAnswerPending = true;
-            }
+            if (cmd is VMNetDialogResponseCmd answer && VM != null && !TakeAnswer(answer)) return;
             if (cmd is VMNetMoveObjectCmd move && IsHeld(cmd.ActorUID, move.ObjectID)) return;
             if (cmd is VMNetDeleteObjectCmd delete && IsHeld(cmd.ActorUID, delete.ObjectID)) return;
 
