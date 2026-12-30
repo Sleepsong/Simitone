@@ -118,6 +118,7 @@ namespace Simitone.Windows
             {
                 FSOEnvironment.UserDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Simitone/").Replace('\\', '/');
                 Directory.CreateDirectory(FSOEnvironment.UserDir);
+                Simitone.Client.Utils.ConfigPath.Check(Path.Combine(FSOEnvironment.UserDir, "config.ini"));
             }
 
             // If no path provided via command line, check if we need to configure installation

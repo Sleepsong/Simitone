@@ -67,6 +67,7 @@ namespace Simitone.Windows
             userDir = userDir.Replace('\\', '/');
             FSOEnvironment.UserDir = userDir;
             Directory.CreateDirectory(FSOEnvironment.UserDir);
+            Simitone.Client.Utils.ConfigPath.Check(Path.Combine(FSOEnvironment.UserDir, "config.ini"));
 
             ILocator gameLocator;
             if (linux && Directory.Exists("/Users"))
