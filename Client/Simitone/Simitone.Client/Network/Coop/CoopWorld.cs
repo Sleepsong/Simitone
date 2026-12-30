@@ -1,5 +1,6 @@
 using FSO.Common;
 using FSO.Content;
+using FSO.Content.TS1;
 using FSO.Files.Formats.IFF.Chunks;
 using FSO.SimAntics;
 using System;
@@ -375,7 +376,7 @@ namespace Simitone.Client.Network.Coop
                 neigh.GameState = new FSO.Content.TS1.TS1GameState();
             }
             Applied = true; //from here on our own neighbourhood is no longer the one in memory
-            neigh.InitSpecific(GuestSlot);
+            LoadNeighbourhood(GuestSlot);
             neigh.GameState.ActiveFamily = (GameStateFamily == NoFamily) ? null : neigh.GetFamily(GameStateFamily);
             neigh.GameState.DowntownSimGUID = DowntownSimGUID;
             neigh.GameState.LotTransitInfo = LotTransitInfo;
@@ -411,6 +412,23 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>
+        /// Loads a neighbourhood in place of the current one. The Sims that were only in the last one have to be
+        /// taken off the list of people: loading leaves them there, and the game then crashes looking them up to
+        /// make them neighbours of the new one.
+        /// </summary>
+        private static void LoadNeighbourhood(int id)
+        {
+            var objects = Content.Get().WorldObjects as TS1ObjectProvider;
+            var last = objects?.Entries.Where(x => x.Value.Source == GameObjectSource.User).Select(x => (uint)x.Key).ToList();
+            Content.Get().Neighborhood.InitSpecific(id);
+            if (last == null) return;
+            foreach (var guid in last)
+            {
+                if (!objects.Entries.ContainsKey(guid)) objects.PersonGUIDs.Remove(guid);
+            }
+        }
+
+        /// <summary>
         /// Loads the guest's own neighbourhood again, as it was last saved.
         /// </summary>
         public static void Restore()
@@ -419,7 +437,7 @@ namespace Simitone.Client.Network.Coop
             Applied = false;
             Current = null;
             var neigh = Content.Get().Neighborhood;
-            neigh.InitSpecific(0);
+            LoadNeighbourhood(0);
             if (OwnGameState != null)
             {
                 //the family object it points at was reloaded with the neighbourhood
