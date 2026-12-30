@@ -38,6 +38,9 @@ namespace Simitone.Client.Network.Coop
         Pointers = 28,    //uint32 player, float32 x, float32 y, byte shown: where another player's mouse is on the neighbourhood picture
         World = 20,       //a packed CoopWorld: the host's neighbourhood as of the lot state in the Tick frame that follows
 
+        //either way
+        Ping = 29,        //empty: sent when there is nothing else to say, so a dead connection can be told from a quiet one
+
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
     }
@@ -62,7 +65,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 10;
+        public const int Version = 11;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 
@@ -92,6 +95,9 @@ namespace Simitone.Client.Network.Coop
         private readonly ConcurrentQueue<CoopFrame> Incoming;
         private readonly BlockingCollection<byte[]> Outgoing = new BlockingCollection<byte[]>();
         private int ClosedFlag;
+
+        private const int PingInterval = 5000;    //ms without anything to send before a ping goes out
+        private const int SilenceTimeout = 30000; //ms without hearing anything before the other side counts as gone
         private long QueuedByteCount;
 
         public bool Closed { get { return ClosedFlag != 0; } }
@@ -104,6 +110,7 @@ namespace Simitone.Client.Network.Coop
             Socket = socket;
             Socket.NoDelay = true;
             Stream = socket.GetStream();
+            Stream.ReadTimeout = SilenceTimeout;
             Incoming = incoming;
             try { RemoteAddress = socket.Client.RemoteEndPoint.ToString(); }
             catch { RemoteAddress = "unknown"; }
@@ -148,6 +155,7 @@ namespace Simitone.Client.Network.Coop
 
         private void ReadLoop()
         {
+            var reason = "Connection lost.";
             try
             {
                 var lengthBytes = new byte[4];
@@ -161,16 +169,21 @@ namespace Simitone.Client.Network.Coop
 
                     var kind = (CoopFrameKind)body[0];
                     if (kind == CoopFrameKind.Closed) continue; //local only, never accepted from the wire
+                    if (kind == CoopFrameKind.Ping) continue; //arriving was all it had to do
                     var data = new byte[length - 1];
                     Buffer.BlockCopy(body, 1, data, 0, length - 1);
                     Incoming.Enqueue(new CoopFrame { Connection = this, Kind = kind, Data = data });
                 }
             }
+            catch (IOException e) when ((e.InnerException as SocketException)?.SocketErrorCode == SocketError.TimedOut)
+            {
+                reason = "Connection lost: the other player's game stopped answering.";
+            }
             catch (Exception)
             {
                 //fall through to close
             }
-            Close("Connection lost.");
+            Close(reason);
         }
 
         private void ReadExactly(byte[] buffer, int count)
@@ -188,8 +201,15 @@ namespace Simitone.Client.Network.Coop
         {
             try
             {
-                foreach (var frame in Outgoing.GetConsumingEnumerable())
+                //pings come from this thread, not the game's, so a game busy loading a lot still answers
+                var ping = new byte[] { 1, 0, 0, 0, (byte)CoopFrameKind.Ping };
+                while (!Outgoing.IsCompleted)
                 {
+                    if (!Outgoing.TryTake(out var frame, PingInterval))
+                    {
+                        if (!Closed) Stream.Write(ping, 0, ping.Length);
+                        continue;
+                    }
                     Stream.Write(frame, 0, frame.Length);
                     Interlocked.Add(ref QueuedByteCount, -frame.Length);
                 }

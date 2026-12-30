@@ -77,7 +77,7 @@ namespace Simitone.Client.Network.Coop
         private volatile bool Running;
         private readonly ConcurrentQueue<CoopFrame> Incoming = new ConcurrentQueue<CoopFrame>();
         private readonly List<VMNetClient> Guests = new List<VMNetClient>();
-        private readonly List<CoopConnection> Connections = new List<CoopConnection>(); //every guest that got as far as Hello
+        private readonly ConcurrentDictionary<CoopConnection, bool> Connections = new ConcurrentDictionary<CoopConnection, bool>(); //every open one, even before its Hello
         private readonly List<KeyValuePair<CoopConnection, byte[]>> WaitingHellos = new List<KeyValuePair<CoopConnection, byte[]>>();
         private byte[] PackedContent;
         private CoopServerDriver Driver;
@@ -100,7 +100,9 @@ namespace Simitone.Client.Network.Coop
                 try
                 {
                     var socket = Listener.AcceptTcpClient();
-                    new CoopConnection(socket, Incoming); //says Hello next, which Update handles
+                    var conn = new CoopConnection(socket, Incoming); //says Hello next, which Update handles
+                    Connections[conn] = true;
+                    if (!Running) conn.Close(); //Shutdown may have gone through the list already
                 }
                 catch (Exception)
                 {
@@ -114,8 +116,7 @@ namespace Simitone.Client.Network.Coop
             Running = false;
             try { Listener?.Stop(); } catch { }
             Attach(null);
-            foreach (var conn in Connections.ToArray()) conn.Close();
-            foreach (var waiting in WaitingHellos) waiting.Key.Close();
+            foreach (var conn in Connections.Keys) Reject(conn, "The host ended the co-op session.");
             Connections.Clear();
             WaitingHellos.Clear();
             Guests.Clear();
@@ -215,7 +216,7 @@ namespace Simitone.Client.Network.Coop
                             OnSpeedRequest?.Invoke(frame.Data[0]);
                         break;
                     case CoopFrameKind.Closed:
-                        Connections.Remove(conn);
+                        Connections.TryRemove(conn, out _);
                         if (guest != null && Guests.Remove(guest))
                         {
                             if (Driver != null)
@@ -277,7 +278,6 @@ namespace Simitone.Client.Network.Coop
                 AvatarState = new VMNetAvatarPersistState { Name = name, PersistID = id }
             };
             conn.Tag = new GuestState { Client = guest };
-            Connections.Add(conn);
 
             //the guest answers with ContentRequest and then Ready, or leaves if it cannot play here
             conn.Send(CoopFrameKind.Welcome, CoopCompat.PackWelcome(id, GameVersion, PackedContent));
