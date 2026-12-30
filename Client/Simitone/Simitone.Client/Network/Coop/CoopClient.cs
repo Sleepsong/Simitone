@@ -388,6 +388,9 @@ namespace Simitone.Client.Network.Coop
                                 BitConverter.ToInt32(frame.Data, 3), BitConverter.ToInt32(frame.Data, 7));
                         }
                         break;
+                    case CoopFrameKind.Weather:
+                        if (PlayerID != 0) CoopManager.GuestWeather(frame.Data);
+                        break;
                     case CoopFrameKind.Cas:
                         if (PlayerID != 0 && frame.Data.Length >= 4)
                         {

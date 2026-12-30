@@ -59,6 +59,8 @@ namespace Simitone.Client.Network.Coop
 
         PasswordWanted = 35, //byte: whether the last one was wrong, byte[16] a salt. Comes instead of Ticket and Welcome until the password is right
 
+        Weather = 36,     //int16: what the host's weather is set to (see WeatherController). Automatic weather follows the lot's clock, so it needs no more
+
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
     }
@@ -83,7 +85,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 18;
+        public const int Version = 19;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 

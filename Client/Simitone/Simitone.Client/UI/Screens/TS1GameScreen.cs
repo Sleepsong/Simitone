@@ -83,6 +83,8 @@ namespace Simitone.Client.UI.Screens
         private float ThunderTimer = 0f;
         private Random ThunderRandom = new Random();
         private short? PendingWeatherData = null;
+        private WeatherController WeatherSeen; //reloading the lot, as co-op does, makes a new one that knows nothing
+        private short WeatherNow;
 
         public bool InLot
         {
@@ -921,6 +923,15 @@ namespace Simitone.Client.UI.Screens
             if (vm?.Context?.Blueprint?.Weather == null) return;
 
             var weather = vm.Context.Blueprint.Weather;
+            if (IsCoopGuest) weather.SetWeather(CoopManager.HostWeather); //the same weather as the host has
+            else if (WeatherSeen != null && weather != WeatherSeen) weather.SetWeather(WeatherNow);
+            WeatherSeen = weather;
+            WeatherNow = weather.WeatherData;
+            if (!IsCoopGuest) CoopManager.SetWeather(WeatherNow);
+            var clock = vm.Context.Clock;
+            weather.SimSeed = vm.GetGlobalValue(10); //each lot has its own
+            weather.SimHour = clock.Hours + clock.Minutes / 60f;
+            weather.SimDay = (clock.Year * 12 + clock.Month) * 30 + clock.DayOfMonth;
             var currentType = weather.WeatherType;
             var currentThunder = weather.IsThunder;
             var currentIntensity = weather.WeatherIntensity;
@@ -1063,6 +1074,7 @@ namespace Simitone.Client.UI.Screens
             TerrainSnowApplied = false;
             ThunderTimer = 0f;
             PendingWeatherData = null;
+            WeatherSeen = null;
 
             LotControl = new UILotControl(vm, World);
             if (!IsCoopGuest) this.AddAt(0, LotControl); //a guest has no lot to show yet. see VMRefreshed

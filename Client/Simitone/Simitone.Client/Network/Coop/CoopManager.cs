@@ -583,8 +583,26 @@ namespace Simitone.Client.Network.Coop
                 if (lobby != null) frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Lobby, lobby));
             }
             frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Scene, PackScene()));
+            frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Weather, BitConverter.GetBytes(HostWeather)));
             if (Scene == CoopScene.CreateFamily) frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Cas, PackCas()));
             return frames;
+        }
+
+        /// <summary>The weather on the host's lot, as it is set there (see WeatherController). For guests.</summary>
+        public static short HostWeather { get; private set; }
+
+        /// <summary>The host's lot has this weather set, for everyone.</summary>
+        public static void SetWeather(short weather)
+        {
+            if (HostWeather == weather) return;
+            HostWeather = weather;
+            if (HasGuests) Host.SendToGuests(CoopFrameKind.Weather, BitConverter.GetBytes(weather));
+        }
+
+        /// <summary>On a guest: the host says what the weather is.</summary>
+        public static void GuestWeather(byte[] data)
+        {
+            if (data.Length == 2) HostWeather = BitConverter.ToInt16(data, 0);
         }
 
         private static byte[] CaptureLobby()
