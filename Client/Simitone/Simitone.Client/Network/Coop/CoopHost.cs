@@ -690,6 +690,16 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>The name a guest that is playing gave, or null if there is no such guest.</summary>
+        /// <summary>How long this guest's game takes to answer, in ms, or null if that is not known yet.</summary>
+        public int? GuestPing(uint guestID)
+        {
+            foreach (var conn in Connections.Keys)
+            {
+                if (conn.Tag is GuestState state && state.Client.PersistID == guestID && !conn.Closed) return conn.Ping;
+            }
+            return null;
+        }
+
         public string GuestName(uint guestID)
         {
             foreach (var guest in Guests)

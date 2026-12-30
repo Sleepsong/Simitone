@@ -278,6 +278,9 @@ namespace Simitone.Client.Network.Coop
             Connection?.Send(CoopFrameKind.SpeedRequest, new byte[] { (byte)speed });
         }
 
+        /// <summary>How long the host's game takes to answer, in ms, or null if that is not known yet.</summary>
+        public int? Ping { get { return Connection?.Ping; } }
+
         /// <summary>Leaves the session. OnClosed is not fired for this.</summary>
         public void Disconnect()
         {

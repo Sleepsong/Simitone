@@ -549,6 +549,21 @@ namespace Simitone.Client.UI.Screens
             return (sim.PersistID == vm.MyUID || !CanControl(sim)) ? sim.PersistID : 0;
         }
 
+        private UICounters Counters;
+
+        /// <summary>Shows how fast the game and the co-op connection are, in the top right corner, if the player has that on.</summary>
+        private void UpdateCounters()
+        {
+            var wanted = GlobalSettings.Default.ShowFPS || (GlobalSettings.Default.ShowPing && CoopManager.InSession);
+            if (wanted && Counters == null) Counters = new UICounters(this);
+            if (Counters == null) return;
+            var children = GetChildren();
+            if (wanted && children.LastOrDefault() == Counters) return;
+            if (Counters.Parent == this) Remove(Counters);
+            if (wanted) Add(Counters); //over whatever has been added since
+            else Counters = null;
+        }
+
         /// <summary>Shows the names of the other players over their Sims, just above the lot and under everything else.</summary>
         private void UpdateCoopNames()
         {
@@ -796,6 +811,7 @@ namespace Simitone.Client.UI.Screens
             UpdateCoopPointers(state);
             UpdateCoopNames();
             UpdateGuestCoopButton();
+            UpdateCounters();
             //a guest that is not on a lot yet (watching the host's neighbourhood, or waiting) has no buttons of
             //its own, so Escape offers the way out
             if (IsCoopGuest && (vm == null || !GuestLotShown) && CoopLeaveAlert == null && state.NewKeys.Contains(Keys.Escape) && !UICoopChat.HasKeys(state))

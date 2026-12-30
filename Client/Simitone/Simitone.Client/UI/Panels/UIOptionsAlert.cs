@@ -20,9 +20,10 @@ using System.Linq;
 namespace Simitone.Client.UI.Panels
 {
     /// <summary>
-    /// Options dialog with two tabs:
+    /// Options dialog with three tabs:
     ///  - Graphics: lighting, AA, 3D mode, display mode, window size, refresh rate.
-    ///  - Sound &amp; Controls: music/sound effect/voice/ambience volume, edge scrolling, names over co-op players' Sims.
+    ///  - Sound &amp; Controls: music/sound effect/voice/ambience volume, edge scrolling.
+    ///  - Co-op &amp; Counters: names over co-op players' Sims, ping, frames per second.
     /// Changes apply immediately where the engine allows it and are saved to config.ini.
     /// Opened from Options > Settings on a lot, and from the "..." button on the neighbourhood.
     /// </summary>
@@ -37,7 +38,7 @@ namespace Simitone.Client.UI.Panels
         // windowed size to return to after fullscreen (GraphicsWidth/Height track the current size)
         private Point WindowedSize;
 
-        private static readonly string[] TabNames = new string[] { "Graphics", "Sound & Controls" };
+        private static readonly string[] TabNames = new string[] { "Graphics", "Sound & Controls", "Co-op & Counters" };
         private const float TabScale = 0.6f;
 
         private static readonly Point[] Resolutions = new Point[]
@@ -158,10 +159,22 @@ namespace Simitone.Client.UI.Panels
                 () => settings.EdgeScroll ? 1 : 0,
                 (v) => settings.EdgeScroll = v == 1);
 
-            AddRow(1, "Co-op Names Over Sims",
+            // --- Co-op & Counters ---
+
+            AddRow(2, "Co-op Names Over Sims",
                 () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
                 () => settings.CoopNamesOverSims ? 1 : 0,
                 (v) => settings.CoopNamesOverSims = v == 1);
+
+            AddRow(2, "Co-op Ping Counter",
+                () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
+                () => settings.ShowPing ? 1 : 0,
+                (v) => settings.ShowPing = v == 1);
+
+            AddRow(2, "FPS Counter",
+                () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
+                () => settings.ShowFPS ? 1 : 0,
+                (v) => settings.ShowFPS = v == 1);
 
             NoteLabel = new UILabel();
             NoteLabel.Alignment = TextAlignment.Center | TextAlignment.Middle;
@@ -294,7 +307,7 @@ namespace Simitone.Client.UI.Panels
             var tabWidth = 300;
             for (int i = 0; i < TabButtons.Count; i++)
             {
-                TabButtons[i].Position = new Vector2(Width / 2 - tabWidth - 10 + i * (tabWidth + 20), 85);
+                TabButtons[i].Position = new Vector2(Width / 2 - (TabButtons.Count * (tabWidth + 20) - 20) / 2 + i * (tabWidth + 20), 85);
             }
 
             // two columns of up to three settings per tab

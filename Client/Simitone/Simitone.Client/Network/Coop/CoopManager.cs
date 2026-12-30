@@ -133,6 +133,26 @@ namespace Simitone.Client.Network.Coop
 
         #endregion
 
+        /// <summary>
+        /// How long the other games take to answer, to show: on a guest the host's, on the host each guest's.
+        /// </summary>
+        public static IEnumerable<string> Pings()
+        {
+            if (Guest != null)
+            {
+                if (Guest.PlayerID != 0) yield return "Ping " + PingText(Guest.Ping);
+                yield break;
+            }
+            if (Host == null) yield break;
+            var guests = Host.GuestIDs();
+            foreach (var guest in guests) yield return ((guests.Count == 1) ? "Ping" : PlayerName(guest)) + " " + PingText(Host.GuestPing(guest));
+        }
+
+        private static string PingText(int? ping)
+        {
+            return (ping == null) ? "..." : ping + " ms";
+        }
+
         /// <summary>True while this game is in a session, hosting or as a guest.</summary>
         public static bool InSession { get { return Host != null || Guest != null; } }
 

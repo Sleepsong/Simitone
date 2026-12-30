@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
@@ -60,6 +61,8 @@ namespace Simitone.Client.Network.Coop
         PasswordWanted = 35, //byte: whether the last one was wrong, byte[16] a salt. Comes instead of Ticket and Welcome until the password is right
 
         Weather = 36,     //int16: what the host's weather is set to (see WeatherController). Automatic weather follows the lot's clock, so it needs no more
+        PingAsk = 39,     //either way: int64, whatever the sender likes. Answered at once with PingAnswer and the same number
+        PingAnswer = 40,  //either way
 
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
@@ -116,9 +119,31 @@ namespace Simitone.Client.Network.Coop
         private readonly BlockingCollection<byte[]> Outgoing = new BlockingCollection<byte[]>();
         private int ClosedFlag;
 
-        private const int PingInterval = 5000;    //ms without anything to send before a ping goes out
         private const int SilenceTimeout = 30000; //ms without hearing anything before the other side counts as gone
+        private const int PingAskInterval = 2000; //ms between measurements of how long the other side takes to answer
         private long QueuedByteCount;
+
+        private readonly double[] RoundTrips = new double[5]; //the last few measurements, in ms
+        private int RoundTripCount;
+
+        /// <summary>
+        /// How long a message takes to get to the other side and back, in ms, or null if it is not known yet.
+        /// The middle one of the last few measurements, so that a single slow one does not make it jump.
+        /// </summary>
+        public int? Ping
+        {
+            get
+            {
+                lock (RoundTrips)
+                {
+                    var count = Math.Min(RoundTripCount, RoundTrips.Length);
+                    if (count == 0) return null;
+                    var sorted = RoundTrips.AsSpan(0, count).ToArray();
+                    Array.Sort(sorted);
+                    return (int)Math.Round(sorted[count / 2]);
+                }
+            }
+        }
 
         public bool Closed { get { return ClosedFlag != 0; } }
 
@@ -192,6 +217,20 @@ namespace Simitone.Client.Network.Coop
                     if (kind == CoopFrameKind.Ping) continue; //arriving was all it had to do
                     var data = new byte[length - 1];
                     Buffer.BlockCopy(body, 1, data, 0, length - 1);
+                    if (kind == CoopFrameKind.PingAsk)
+                    {
+                        //answered from here, so that what is measured is the connection and not how busy the game is
+                        if (data.Length == 8) Send(CoopFrameKind.PingAnswer, data);
+                        continue;
+                    }
+                    if (kind == CoopFrameKind.PingAnswer)
+                    {
+                        if (data.Length != 8) continue;
+                        var took = Stopwatch.GetElapsedTime(BitConverter.ToInt64(data, 0)).TotalMilliseconds;
+                        if (took < 0 || took > SilenceTimeout) continue;
+                        lock (RoundTrips) RoundTrips[RoundTripCount++ % RoundTrips.Length] = took;
+                        continue;
+                    }
                     Incoming.Enqueue(new CoopFrame { Connection = this, Kind = kind, Data = data });
                 }
             }
@@ -223,9 +262,19 @@ namespace Simitone.Client.Network.Coop
             {
                 //pings come from this thread, not the game's, so a game busy loading a lot still answers
                 var ping = new byte[] { 1, 0, 0, 0, (byte)CoopFrameKind.Ping };
+                var ask = new byte[13];
+                ask[0] = 9;
+                ask[4] = (byte)CoopFrameKind.PingAsk;
+                var asked = Stopwatch.GetTimestamp();
                 while (!Outgoing.IsCompleted)
                 {
-                    if (!Outgoing.TryTake(out var frame, PingInterval))
+                    if (Stopwatch.GetElapsedTime(asked).TotalMilliseconds >= PingAskInterval && !Closed)
+                    {
+                        asked = Stopwatch.GetTimestamp();
+                        BitConverter.TryWriteBytes(new Span<byte>(ask, 5, 8), asked);
+                        Stream.Write(ask, 0, ask.Length);
+                    }
+                    if (!Outgoing.TryTake(out var frame, PingAskInterval))
                     {
                         if (!Closed) Stream.Write(ping, 0, ping.Length);
                         continue;
