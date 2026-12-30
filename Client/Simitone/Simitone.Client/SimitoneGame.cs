@@ -370,6 +370,7 @@ namespace Simitone.Client
             base.OnExiting(sender, args);
             GameThread.SetKilled();
             args.Cancel = !TestMode.Quitting && !(GameFacade.Screens.CurrentUIScreen?.CloseAttempt() ?? true);
+            if (!args.Cancel) Network.Coop.CoopManager.Quitting();
         }
 
         /// <summary>

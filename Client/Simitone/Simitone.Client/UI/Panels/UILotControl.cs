@@ -813,7 +813,17 @@ namespace Simitone.Client.UI.Panels
 
         private WorldZoom LastZoom;
         /// <summary>Co-op: the Sim or object an open question is about that another player has to answer, or null.</summary>
-        public FSO.SimAntics.VMEntity QuestionForOthers { get { return (HeldDialog == null) ? null : vm.GlobalBlockingDialog; } }
+        public FSO.SimAntics.VMEntity QuestionForOthers
+        {
+            get { return (HeldDialog == null && !AskedBeforeArrival) ? null : vm.GlobalBlockingDialog; }
+        }
+
+        /// <summary>
+        /// Co-op: the game was already waiting for an answer when this player arrived, so the question was never shown here.
+        /// The host has it: a question falls to them when the player it was put to leaves.
+        /// </summary>
+        public bool AskedBeforeArrival { get; private set; }
+        private bool Arrived;
 
         /// <summary>
         /// The game stands still until an open question is answered. If the player it was put to has left, or let go of
@@ -840,6 +850,12 @@ namespace Simitone.Client.UI.Panels
             base.Update(state);
 
             if (!vm.Ready || vm.Context.Architecture == null) return;
+            if (!Arrived)
+            {
+                Arrived = true;
+                AskedBeforeArrival = (Parent as TS1GameScreen)?.IsCoopGuest == true && vm.GlobalBlockingDialog != null;
+            }
+            if (vm.GlobalBlockingDialog == null) AskedBeforeArrival = false;
             UpdateHeldDialog();
 
             //handling smooth scaled zoom

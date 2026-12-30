@@ -129,6 +129,15 @@ namespace Simitone.Client.Network.Coop
             Host?.Update();
             Guest?.Update(); //can end the session
             News.RemoveAll(x => x.Until < DateTime.UtcNow);
+            UpdateAwaited();
+            if (AfterSession != null && Game != null)
+            {
+                //not before: from Create-a-Family the screen is about to change, and would take a dialog with it
+                var after = AfterSession;
+                AfterSession = null;
+                after();
+            }
+            UpdateRejoin();
             if (Guest != null)
             {
                 CheckGuestWorld();
@@ -178,8 +187,9 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public static void HostChoseSpeed(int before, int now)
         {
-            if (!HasGuests || (before == 0) == (now == 0)) return;
+            if ((before == 0) == (now == 0)) return;
             if (now == 0) NotePause(CoopProtocol.HostPlayerID, before);
+            if (!HasGuests) return;
             Announce(PlayerName(CoopProtocol.HostPlayerID) + ((now == 0) ? " paused the game" : " resumed the game"), CoopProtocol.HostPlayerID);
         }
 
@@ -187,6 +197,37 @@ namespace Simitone.Client.Network.Coop
         {
             PausedBy = player;
             SpeedBeforePause = (multiplier >= 10) ? 3 : (multiplier >= 3) ? 2 : 1;
+        }
+
+        private static uint AwaitedGuest; //the guest the game was stopped for when their connection dropped, while it is stopped
+        private static string AwaitedName;
+
+        /// <summary>On the host: says that the game stands still until a guest is back, or null if it does not.</summary>
+        public static string AwaitedStatus
+        {
+            get { return (AwaitedGuest == 0) ? null : "Paused until " + AwaitedName + " is back, or you press play"; }
+        }
+
+        /// <summary>A guest's connection dropped. Stops the game, so that they miss nothing while they get back in.</summary>
+        private static void AwaitGuest(uint guestID, string name)
+        {
+            var vm = Game?.vm;
+            if (vm == null || vm.SpeedMultiplier <= 0 || vm.GlobalBlockingDialog != null) return;
+            NotePause(guestID, vm.SpeedMultiplier);
+            Game.ChangeSpeedTo(0);
+            AwaitedGuest = guestID;
+            AwaitedName = (name == "") ? "your friend" : name;
+        }
+
+        private static void AwaitedGuestBack()
+        {
+            AwaitedGuest = 0;
+            if (Game?.vm?.SpeedMultiplier == 0) Game.ChangeSpeedTo(SpeedBeforePause);
+        }
+
+        private static void UpdateAwaited()
+        {
+            if (AwaitedGuest != 0 && (Host == null || Game?.vm?.SpeedMultiplier != 0)) AwaitedGuest = 0; //the host went on
         }
 
         private static void GuestSpeedRequest(uint guestID, int speed)
@@ -268,10 +309,14 @@ namespace Simitone.Client.Network.Coop
                 Console.WriteLine("COOP sending " + files + " files (" + FormatSize(bytes) + ") to " + (name == "" ? "a guest" : name));
             };
             session.OnSpeedRequest += GuestSpeedRequest;
-            session.OnGuestChange += (guestID, name, joined) =>
+            session.OnGuestChange += (guestID, name, change) =>
             {
-                Announce((name == "" ? "Your friend" : name) + (joined ? " joined the game" : " left the game"), guestID);
+                var joined = change == CoopGuestChange.Joined || change == CoopGuestChange.Returned;
+                Announce((name == "" ? "Your friend" : name) + ((change == CoopGuestChange.Joined) ? " joined the game" :
+                    (change == CoopGuestChange.Returned) ? " is back" : (change == CoopGuestChange.Left) ? " left the game" : " lost the connection"), guestID);
                 Console.WriteLine("COOP " + (name == "" ? "a guest" : name) + (joined ? " joined" : " left") + " (" + session.GuestCount + " connected)");
+                if (change == CoopGuestChange.Lost) AwaitGuest(guestID, name);
+                else if (joined && guestID == AwaitedGuest) AwaitedGuestBack();
                 if (!joined && CasHolder != CoopProtocol.HostPlayerID && session.GuestName(CasHolder) == null)
                 {
                     SetCasHolder(CoopProtocol.HostPlayerID); //they left holding control of Create-a-Family
@@ -720,8 +765,16 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public static void Join(string address, TS1GameScreen screen)
         {
+            Join(address, screen, false);
+        }
+
+        private static void Join(string address, TS1GameScreen screen, bool again)
+        {
             if (Guest != null || Host != null) return;
+            StopRejoining();
             var guest = new CoopClient();
+            if (LastAddress == address) guest.Ticket = LastTicket;
+            else LastMods = null;
             //the host's files are compared with ours, and the ones we lack are fetched into the cache if both players agree
             guest.LocalContent = CoopContentScanner.BuildLocalAsync();
             guest.CacheDir = CoopContentScanner.ObjectCacheDir;
@@ -741,6 +794,9 @@ namespace Simitone.Client.Network.Coop
                 Console.WriteLine("COOP joined as player " + guest.PlayerID +
                     ((guest.ContentFilesFetched > 0) ? " after fetching " + guest.ContentFilesFetched + " files" : ""));
                 Status = "Waiting for the host...";
+                LastAddress = address;
+                LastTicket = guest.Ticket;
+                JoinedAt = DateTime.UtcNow;
             };
             guest.OnDirect += (data) =>
             {
@@ -773,12 +829,12 @@ namespace Simitone.Client.Network.Coop
             {
                 if (player != MyID) SetPointer(player, PlayerName(player), x, y, shown);
             };
-            guest.OnClosed += (reason) =>
+            guest.OnClosed += (reason, ending) =>
             {
                 CoopTrip.CloseDialog();
                 Console.WriteLine("COOP session ended: " + reason);
                 EndGuest();
-                ShowNotice(reason);
+                AfterSession = () => SessionEnded(address, reason, ending, again);
             };
 
             HostScene = CoopScene.None;
@@ -794,11 +850,110 @@ namespace Simitone.Client.Network.Coop
             CasFamily = new CoopCasState().Pack();
             CasVersion++;
             Guest = guest;
-            Status = "Joining " + address + "...";
+            Status = (again ? "Rejoining " : "Joining ") + address + "...";
             screen.GuestHideNeighbourhood(); //our own neighbourhood: the host's replaces it
             Console.WriteLine("COOP joining " + address);
             guest.Connect(address, GlobalSettings.Default.LastUser ?? "");
         }
+
+        #region Rejoining
+
+        private const double RejoinTime = 60;    //seconds to go on trying by itself
+        private const double RejoinInterval = 3; //seconds
+        private const double MinPlayTime = 10;   //seconds. If the connection does not even last that long, trying by itself could go on forever
+
+        //the last session this game was let into, to be known there again
+        private static string LastAddress, LastTicket, LastMods;
+        private static DateTime JoinedAt;
+
+        private static string RejoinAddress; //being tried now, or null
+        private static DateTime RejoinUntil, RejoinNext;
+        private static System.Threading.Tasks.Task<bool> RejoinProbe;
+        private static UIMobileAlert RejoinDialog;
+
+        private static Action AfterSession; //what to tell the player once they are back at their own neighbourhood
+
+        private static void SessionEnded(string address, string reason, CoopEnding ending, bool again)
+        {
+            if (ending == CoopEnding.Lost && DateTime.UtcNow - JoinedAt > TimeSpan.FromSeconds(MinPlayTime)) StartRejoining(address);
+            else if (ending == CoopEnding.NoConnection && again && DateTime.UtcNow < RejoinUntil) KeepRejoining(address);
+            else if (ending == CoopEnding.Lost || ending == CoopEnding.Trouble || (ending == CoopEnding.NoConnection && again)) OfferRejoin(address, reason);
+            else ShowNotice(reason);
+        }
+
+        private static void StartRejoining(string address)
+        {
+            RejoinUntil = DateTime.UtcNow.AddSeconds(RejoinTime);
+            KeepRejoining(address);
+        }
+
+        private static void KeepRejoining(string address)
+        {
+            RejoinAddress = address;
+            RejoinNext = DateTime.UtcNow.AddSeconds(1);
+            RejoinProbe = null;
+            ShowRejoinDialog("The connection to the host was lost. Trying to get back in...\n\n" +
+                "If the host's game is still running, you carry on where you were.",
+                new UIAlertButton(UIAlertButtonType.Cancel, (b) => StopRejoining(), "Stop Trying"));
+        }
+
+        private static void StopRejoining()
+        {
+            RejoinAddress = null;
+            RejoinProbe = null;
+            RejoinDialog?.Close();
+            RejoinDialog = null;
+        }
+
+        private static void OfferRejoin(string address, string reason)
+        {
+            StopRejoining();
+            ShowRejoinDialog(reason,
+                new UIAlertButton(UIAlertButtonType.Yes, (b) =>
+                {
+                    StopRejoining();
+                    if (Game != null && !Game.InLot) Join(address, Game, true);
+                }, "Rejoin"),
+                new UIAlertButton(UIAlertButtonType.Cancel, (b) => StopRejoining(), "Close"));
+        }
+
+        private static void ShowRejoinDialog(string message, params UIAlertButton[] buttons)
+        {
+            RejoinDialog?.Close();
+            RejoinDialog = new UIMobileAlert(new UIAlertOptions() { Title = "Co-op", Message = message, Buttons = buttons });
+            UIScreen.GlobalShowDialog(RejoinDialog, true);
+        }
+
+        /// <summary>
+        /// Looks every few seconds whether the host can be reached, and joins again once it can. Our own neighbourhood
+        /// stays up until then: a real attempt puts it away.
+        /// </summary>
+        private static void UpdateRejoin()
+        {
+            if (RejoinAddress == null) return;
+            if (RejoinProbe != null)
+            {
+                if (!RejoinProbe.IsCompleted) return;
+                var found = RejoinProbe.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && RejoinProbe.Result;
+                if (found && (Game == null || Game.InLot)) return; //on the way back from another screen
+                RejoinProbe = null;
+                if (found)
+                {
+                    Join(RejoinAddress, Game, true);
+                    return;
+                }
+                RejoinNext = DateTime.UtcNow.AddSeconds(RejoinInterval);
+            }
+            if (DateTime.UtcNow > RejoinUntil)
+            {
+                OfferRejoin(RejoinAddress, "The connection to the host was lost, and the host cannot be reached.\n\n" +
+                    "Their game may have been closed, or one of you may be offline.");
+                return;
+            }
+            if (DateTime.UtcNow >= RejoinNext) RejoinProbe = CoopClient.CanReach(RejoinAddress);
+        }
+
+        #endregion
 
         #region Different mods
 
@@ -839,6 +994,11 @@ namespace Simitone.Client.Network.Coop
 
         private static void GuestModsDiffer(CoopClient guest, CoopModReport report)
         {
+            if (LastMods == report.Fingerprint)
+            {
+                guest.AnswerMods(true); //the same as when we were here before
+                return;
+            }
             Status = "Your mods and the host's are not the same (Esc to leave)";
             GuestModDialog = AskAboutMods("Your mods and the host's are not the same.\n\n" + DescribeMods(report, false, null) + "\n\n" +
                 "If you both choose Sync, you play with the host's mods until you leave" +
@@ -849,6 +1009,7 @@ namespace Simitone.Client.Network.Coop
                 Console.WriteLine("COOP this player " + (agree ? "agreed to sync mods" : "declined to sync mods"));
                 if (Guest != guest) return;
                 Status = agree ? "Waiting for the host to agree to sync mods... (Esc to leave)" : "Leaving...";
+                LastMods = agree ? report.Fingerprint : null;
                 guest.AnswerMods(agree);
             });
         }
@@ -891,6 +1052,15 @@ namespace Simitone.Client.Network.Coop
         }
 
         #endregion
+
+        /// <summary>The game is being closed. Says so to the others, who would take it for a lost connection.</summary>
+        public static void Quitting()
+        {
+            if (Host == null && Guest == null) return;
+            Guest?.Disconnect();
+            Host?.Shutdown();
+            System.Threading.Thread.Sleep(200); //for that to go out
+        }
 
         /// <summary>
         /// Leaves the session this game joined, and goes back to its own neighbourhood.

@@ -475,12 +475,12 @@ namespace Simitone.Client.UI.Screens
         /// </summary>
         private string CoopStatus()
         {
-            var status = CoopManager.Status ?? ((TS1NeighPanel != null && vm == null) ? CoopManager.HostStatus : null);
+            var status = CoopManager.Status ?? CoopManager.AwaitedStatus ?? ((TS1NeighPanel != null && vm == null) ? CoopManager.HostStatus : null);
             var question = (vm != null && (IsCoopGuest || HasCoopGuests)) ? LotControl?.QuestionForOthers : null;
             if (status == null && question != null)
             {
                 var owner = question.PersistID;
-                var asked = (IsCoopGuest ? CoopGuest.Players.Contains(owner) : HasCoopGuests && owner != 0) ? owner : CoopProtocol.HostPlayerID;
+                var asked = LotControl.AskedBeforeArrival ? CoopProtocol.HostPlayerID : (IsCoopGuest ? CoopGuest.Players.Contains(owner) : HasCoopGuests && owner != 0) ? owner : CoopProtocol.HostPlayerID;
                 status = "Waiting for " + MidSentence(CoopManager.PlayerName(asked)) + " to answer a question" + ((question is VMAvatar) ? " for " + question.Name : "") + "...";
             }
             var news = CoopManager.RecentNews;

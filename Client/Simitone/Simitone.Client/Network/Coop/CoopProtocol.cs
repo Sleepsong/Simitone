@@ -13,7 +13,7 @@ namespace Simitone.Client.Network.Coop
     public enum CoopFrameKind : byte
     {
         //guest -> host
-        Hello = 1,        //int32 protocol version, string player name
+        Hello = 1,        //int32 protocol version, string player name, string the ticket from an earlier connection to this host (empty: none)
         Command = 2,      //a serialized VMNetCommand
         SpeedRequest = 3, //byte speed (0 pause, 1-3 as on the clock)
         ContentRequest = 4, //int32 n, int32[n] indices into the host's manifest of files to send
@@ -25,6 +25,7 @@ namespace Simitone.Client.Network.Coop
 
         ModReport = 10,   //a packed CoopModReport: how the guest's mods differ from the host's. Not sent if they do not
         TripAnswer = 11,  //byte: whether this player's Sim comes along on the trip it was asked about
+        Leave = 12,       //empty: this player is leaving on purpose. A connection that ends without it was lost
 
         //host -> guest
         Welcome = 16,     //uint32 the guest's player ID in the VM, string host game version, int32 n, byte[n] a packed CoopManifest
@@ -49,6 +50,8 @@ namespace Simitone.Client.Network.Coop
         //host -> guest
         TripQuestion = 31, //byte 1 to ask this player whether their Sim comes along on a trip or 0 to say somebody else is asked, string text, string the Sim's name. Empty: it is settled
         News = 32,        //string: something that just happened, shown for a moment at the top of the screen
+
+        Ticket = 33,      //string: says who this guest is, should they have to connect again. Comes before Welcome
 
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255

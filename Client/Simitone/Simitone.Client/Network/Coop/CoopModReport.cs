@@ -116,6 +116,9 @@ namespace Simitone.Client.Network.Coop
             lines.Add(who + ": " + string.Join(", ", shown) + ((shown.Count < list.Count) ? " and " + (list.Count - shown.Count) + " more" : "") + ".");
         }
 
+        /// <summary>The same for two reports that name the same differences.</summary>
+        public string Fingerprint { get { return Describe(false, null, true); } }
+
         /// <summary>True if <see cref="Describe"/> leaves out names unless asked for all.</summary>
         public bool TooLongToShow { get { return Describe(true, "") != Describe(true, "", true); } }
     }

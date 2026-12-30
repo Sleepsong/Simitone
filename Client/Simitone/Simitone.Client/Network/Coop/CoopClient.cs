@@ -9,6 +9,15 @@ using System.Threading.Tasks;
 
 namespace Simitone.Client.Network.Coop
 {
+    /// <summary>How a guest's session ended, when it was not its own player who left.</summary>
+    public enum CoopEnding
+    {
+        Final,        //the host ended it or turned us away, or we cannot play there
+        Trouble,      //something went wrong in this game. Joining again may well put it right
+        NoConnection, //the host could not be reached, or did not answer
+        Lost          //the connection dropped while playing
+    }
+
     /// <summary>
     /// A guest's side of a co-op session. Connects to a host, then feeds the host's ticks to the
     /// guest's driver and the guest's commands to the host. Polled on the game thread via <see cref="Update"/>.
@@ -44,7 +53,7 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public event Action<CoopModReport> OnModsDiffer;
         /// <summary>The session ended. The string says why, and is empty if we left ourselves.</summary>
-        public event Action<string> OnClosed;
+        public event Action<string, CoopEnding> OnClosed;
         /// <summary>A command the host sent to this guest alone (a serialized VMNetCommand).</summary>
         public event Action<byte[]> OnDirect;
         /// <summary>The host's neighbourhood as it is now (a packed CoopWorld), for the neighbourhood screen.</summary>
@@ -83,6 +92,11 @@ namespace Simitone.Client.Network.Coop
 
         /// <summary>How many object files had to be fetched from the host (the rest were already in the cache).</summary>
         public int ContentFilesFetched { get; private set; }
+
+        /// <summary>
+        /// Tells the host who we are if we have been in its session before. The host sets it. See CoopHost.Ticket.
+        /// </summary>
+        public string Ticket = "";
 
         private byte[] PendingWelcome;   //held until LocalContent is ready
         private uint WelcomeID;          //our player ID once content is in place
@@ -184,6 +198,25 @@ namespace Simitone.Client.Network.Coop
             host = host.Trim('[', ']');
         }
 
+        /// <summary>Whether anything answers at an address. Says nothing to it.</summary>
+        public static async Task<bool> CanReach(string address)
+        {
+            ParseAddress(address, out var host, out var port);
+            try
+            {
+                using (var socket = new TcpClient())
+                using (var timeout = new CancellationTokenSource(5000))
+                {
+                    await socket.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         public void Connect(string address, string playerName)
         {
             ParseAddress(address, out var host, out var port);
@@ -206,6 +239,7 @@ namespace Simitone.Client.Network.Coop
                         {
                             writer.Write(CoopProtocol.Version);
                             writer.Write(playerName ?? "");
+                            writer.Write(Ticket ?? "");
                         }
                         conn.Send(CoopFrameKind.Hello, stream.ToArray());
                     }
@@ -231,13 +265,17 @@ namespace Simitone.Client.Network.Coop
         public void Disconnect()
         {
             Ended = true;
-            Connection?.Close();
+            var conn = Connection;
+            if (conn == null) return;
+            conn.Send(CoopFrameKind.Leave, null);
+            //give the writer thread a moment to send that. The host closes the connection when it gets it
+            new Thread(() => { Thread.Sleep(1000); conn.Close(); }) { IsBackground = true }.Start();
         }
 
         /// <summary>Ends the session over something that went wrong on this side. OnClosed is fired with the reason.</summary>
         public void Fail(string reason)
         {
-            End(reason);
+            End(reason, CoopEnding.Trouble);
         }
 
         public void Update()
@@ -246,7 +284,7 @@ namespace Simitone.Client.Network.Coop
             {
                 var reason = PendingEnd;
                 PendingEnd = null;
-                End(reason);
+                End(reason, CoopEnding.Trouble);
             }
             if (PendingWelcome != null && LocalContent.IsCompleted) HandleWelcome();
 
@@ -267,6 +305,13 @@ namespace Simitone.Client.Network.Coop
                         break;
                     case CoopFrameKind.ContentFile:
                         if (PlayerID == 0 && HostContent != null) HandleContentFile(frame.Data);
+                        break;
+                    case CoopFrameKind.Ticket:
+                        try
+                        {
+                            using (var reader = new BinaryReader(new MemoryStream(frame.Data))) Ticket = reader.ReadString();
+                        }
+                        catch (Exception) { }
                         break;
                     case CoopFrameKind.Reject:
                         string reason;
@@ -378,7 +423,8 @@ namespace Simitone.Client.Network.Coop
                         break;
                     case CoopFrameKind.Closed:
                         var text = Encoding.UTF8.GetString(frame.Data);
-                        End(text == "" ? "Connection lost." : text);
+                        End(text == "" ? "Connection lost." : text, (PlayerID != 0) ? CoopEnding.Lost :
+                            (HostContent != null) ? CoopEnding.Trouble : CoopEnding.NoConnection); //while fetching mods: those that arrived are kept
                         break;
                 }
                 //files being fetched are checked and saved here, so leave time to draw the progress
@@ -526,12 +572,12 @@ namespace Simitone.Client.Network.Coop
             OnWelcome?.Invoke();
         }
 
-        private void End(string reason)
+        private void End(string reason, CoopEnding ending = CoopEnding.Final)
         {
             if (Ended) return;
             Ended = true;
             Connection?.Close();
-            OnClosed?.Invoke(reason);
+            OnClosed?.Invoke(reason, ending);
         }
     }
 }

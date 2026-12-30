@@ -10,6 +10,14 @@ using System.Threading.Tasks;
 
 namespace Simitone.Client.Network.Coop
 {
+    public enum CoopGuestChange
+    {
+        Joined,
+        Returned, //has played here before
+        Left,     //on purpose
+        Lost      //the connection dropped
+    }
+
     /// <summary>
     /// The host's side of a co-op session: accepts guests and relays between them and the lot's driver.
     /// The session outlives any one lot - when the host moves to another lot, <see cref="Attach"/> hands
@@ -56,8 +64,8 @@ namespace Simitone.Client.Network.Coop
 
         /// <summary>A guest (by player ID) asked for a game speed (0 pause, 1-3 as on the clock).</summary>
         public event Action<uint, int> OnSpeedRequest;
-        /// <summary>A guest (an ID and their name) joined (true) or left (false).</summary>
-        public event Action<uint, string, bool> OnGuestChange;
+        /// <summary>A guest (an ID and their name) came or went.</summary>
+        public event Action<uint, string, CoopGuestChange> OnGuestChange;
         /// <summary>
         /// A guest that is joining (an ID and their name) has different mods. The guest waits for <see cref="AnswerMods"/>
         /// if the two can play together. If not, it has been turned away already.
@@ -78,8 +86,23 @@ namespace Simitone.Client.Network.Coop
         /// <summary>A guest (by player ID) moved its mouse over the neighbourhood: where to, and whether it is on it at all.</summary>
         public event Action<uint, float, float, bool> OnPointer;
 
+        /// <summary>
+        /// Someone who has been let in. If their connection drops and they come back with the ticket, they are the same
+        /// player as before: they get their Sim back, and nobody is asked about their mods again.
+        /// </summary>
+        private class Ticket
+        {
+            public uint PlayerID;
+            public string Name;
+            public bool Played;       //got as far as playing
+            public string AgreedMods; //the mod differences both players agreed to
+        }
+
+        private readonly Dictionary<string, Ticket> Tickets = new Dictionary<string, Ticket>();
+
         private class GuestState
         {
+            public Ticket Ticket;
             public VMNetClient Client;
             public bool Ready;           //has its objects and is in Guests
             public bool AskedForContent; //one request per guest
@@ -209,7 +232,7 @@ namespace Simitone.Client.Network.Coop
                         if (frame.Data[0] == 1)
                         {
                             state.GuestAgreed = true;
-                            if (!state.Undecided) conn.Send(CoopFrameKind.ModAnswer, new byte[] { 1 });
+                            if (!state.Undecided) ModsAgreed(conn, state);
                         }
                         else
                         {
@@ -229,7 +252,9 @@ namespace Simitone.Client.Network.Coop
                                 foreach (var item in greeting) conn.Send(item.Key, item.Value);
                             }
                             if (Driver != null) AddToDriver(state.Client);
-                            OnGuestChange?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, true);
+                            var change = state.Ticket.Played ? CoopGuestChange.Returned : CoopGuestChange.Joined;
+                            state.Ticket.Played = true;
+                            OnGuestChange?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, change);
                         }
                         break;
                     case CoopFrameKind.HouseRequest:
@@ -256,38 +281,91 @@ namespace Simitone.Client.Network.Coop
                         if (guest != null && frame.Data.Length == 1 && frame.Data[0] <= 3)
                             OnSpeedRequest?.Invoke(guest.PersistID, frame.Data[0]);
                         break;
+                    case CoopFrameKind.Leave:
+                        if (state != null) Remove(conn, state, CoopGuestChange.Left);
+                        break;
                     case CoopFrameKind.Closed:
-                        Connections.TryRemove(conn, out _);
-                        if (state != null && state.Undecided && !state.TurnedAway)
-                        {
-                            state.TurnedAway = true;
-                            OnModsDropped?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, state.Report, false);
-                        }
-                        if (guest != null && Guests.Remove(guest))
-                        {
-                            if (Driver != null)
-                            {
-                                Driver.GuestIDs.Remove(guest.PersistID);
-                                Driver.DisconnectClient(guest);
-                            }
-                            SendPlayers();
-                            OnGuestChange?.Invoke(guest.PersistID, guest.AvatarState.Name, false);
-                        }
+                        if (state != null) Remove(conn, state, CoopGuestChange.Lost);
+                        else Connections.TryRemove(conn, out _);
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// A guest is gone, whether or not it had begun to play. Anything else its connection still brings is ignored.
+        /// </summary>
+        private void Remove(CoopConnection conn, GuestState state, CoopGuestChange how)
+        {
+            Connections.TryRemove(conn, out _);
+            conn.Close();
+            var guest = state.Client;
+            var undecided = state.Undecided && !state.TurnedAway;
+            state.TurnedAway = true;
+            state.Ready = false;
+            if (undecided) OnModsDropped?.Invoke(guest.PersistID, guest.AvatarState.Name, state.Report, false);
+            if (!Guests.Remove(guest)) return;
+            if (Driver != null)
+            {
+                Driver.GuestIDs.Remove(guest.PersistID);
+                Driver.DisconnectClient(guest);
+            }
+            SendPlayers();
+            OnGuestChange?.Invoke(guest.PersistID, guest.AvatarState.Name, how);
+        }
+
+        /// <summary>
+        /// The ticket for a guest that says hello: theirs from before if they have been here, else a new one.
+        /// </summary>
+        private Ticket TicketFor(ref string code, string name)
+        {
+            if (code != "" && Tickets.TryGetValue(code, out var ticket))
+            {
+                //their old connection can seem alive to us for a while after it is not. They cannot be here twice
+                foreach (var conn in Connections.Keys)
+                {
+                    if (conn.Tag is GuestState old && old.Ticket == ticket) Remove(conn, old, CoopGuestChange.Lost);
+                }
+                ticket.Name = name;
+                return ticket;
+            }
+
+            //without a ticket (their game was closed since) a name is enough to get their Sim back, if they are not here
+            var id = 0u;
+            foreach (var pair in Tickets)
+            {
+                if (name == "" || pair.Value.Name != name || !pair.Value.Played || IsConnected(pair.Value)) continue;
+                id = pair.Value.PlayerID;
+                Tickets.Remove(pair.Key);
+                break;
+            }
+            ticket = new Ticket { PlayerID = (id == 0) ? NextGuestID++ : id, Name = name, Played = id != 0 };
+            code = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+            Tickets[code] = ticket;
+            return ticket;
+        }
+
+        private bool IsConnected(Ticket ticket)
+        {
+            foreach (var conn in Connections.Keys)
+            {
+                if ((conn.Tag as GuestState)?.Ticket == ticket) return true;
+            }
+            return false;
         }
 
         private void HandleHello(CoopConnection conn, byte[] data)
         {
             int version;
             string name;
+            var code = "";
             try
             {
                 using (var reader = new BinaryReader(new MemoryStream(data)))
                 {
                     version = reader.ReadInt32();
                     name = reader.ReadString();
+                    if (version == CoopProtocol.Version) code = reader.ReadString();
                 }
             }
             catch (Exception)
@@ -315,7 +393,8 @@ namespace Simitone.Client.Network.Coop
             if (PackedContent == null) PackedContent = Content.Result.Pack();
             name = CoopManager.CleanName(name);
 
-            var id = NextGuestID++;
+            var ticket = TicketFor(ref code, name);
+            var id = ticket.PlayerID;
             var guest = new VMNetClient
             {
                 PersistID = id,
@@ -323,7 +402,12 @@ namespace Simitone.Client.Network.Coop
                 NetHandle = conn,
                 AvatarState = new VMNetAvatarPersistState { Name = name, PersistID = id }
             };
-            conn.Tag = new GuestState { Client = guest };
+            conn.Tag = new GuestState { Client = guest, Ticket = ticket };
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new BinaryWriter(stream)) writer.Write(code);
+                conn.Send(CoopFrameKind.Ticket, stream.ToArray());
+            }
 
             //the guest answers with ContentRequest and then Ready, or leaves if it cannot play here
             conn.Send(CoopFrameKind.Welcome, CoopCompat.PackWelcome(id, GameVersion, PackedContent));
@@ -341,7 +425,18 @@ namespace Simitone.Client.Network.Coop
                 return;
             }
             if (!state.Report.CanSync) TurnAway(conn, state, "You cannot join, because your game lacks something the host's has and it cannot be sent. Both players need to have it installed.");
+            else if (state.Ticket.AgreedMods == state.Report.Fingerprint)
+            {
+                state.HostAgreed = true; //the same as before the connection was lost
+                return;
+            }
             OnModsDiffer?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, state.Report);
+        }
+
+        private static void ModsAgreed(CoopConnection conn, GuestState state)
+        {
+            state.Ticket.AgreedMods = state.Report.Fingerprint;
+            conn.Send(CoopFrameKind.ModAnswer, new byte[] { 1 });
         }
 
         /// <summary>
@@ -359,7 +454,7 @@ namespace Simitone.Client.Network.Coop
                     return;
                 }
                 state.HostAgreed = true;
-                if (!state.Undecided) conn.Send(CoopFrameKind.ModAnswer, new byte[] { 1 });
+                if (!state.Undecided) ModsAgreed(conn, state);
                 return;
             }
         }
