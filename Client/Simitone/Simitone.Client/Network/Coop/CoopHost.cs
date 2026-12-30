@@ -148,6 +148,7 @@ namespace Simitone.Client.Network.Coop
             guest.InactivityTicks = 0;
             Driver.GuestIDs.Add(guest.PersistID);
             Driver.ConnectClient(guest); //queues the lot state for them
+            Driver.GuestJoined();
         }
 
         public void Update()

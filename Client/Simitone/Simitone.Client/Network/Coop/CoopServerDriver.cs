@@ -120,9 +120,24 @@ namespace Simitone.Client.Network.Coop
             lock (objects.Entries) return objects.Entries.ContainsKey(guid);
         }
 
+        /// <summary>
+        /// A guest has come to a lot that is already being played. A lot in play is not quite the same as that lot
+        /// saved and loaded (Sims in mid step, say), so the host reloads its own and sends the guest what that gives.
+        /// </summary>
+        public void GuestJoined()
+        {
+            if (VM?.Context.Architecture == null) return; //not running yet: loading the lot does this itself
+            ForceFreshSync();
+        }
+
         private void RequestFreshSync()
         {
             if (TicksSinceFreshSync < FRESH_SYNC_COOLDOWN) return;
+            ForceFreshSync();
+        }
+
+        private void ForceFreshSync()
+        {
             TicksSinceFreshSync = 0;
             SelfResync = true;
             try
