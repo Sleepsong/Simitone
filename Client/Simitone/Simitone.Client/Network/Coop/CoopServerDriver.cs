@@ -92,6 +92,13 @@ namespace Simitone.Client.Network.Coop
             VM = vm;
             FixSimulationInfo(vm);
             if (TicksSinceFreshSync < FRESH_SYNC_COOLDOWN) TicksSinceFreshSync++;
+            if (vm.SpeedMultiplier >= 0 && vm.GlobalBlockingDialog != null && !vm.GlobalBlockingDialog.Dead)
+            {
+                //the host picked a speed while the game waits for a question to be answered, which it may not even
+                //know: it can be a guest's. Playing on would leave the Sim who asked behind. It gets its speed after.
+                vm.LastSpeedMultiplier = vm.SpeedMultiplier;
+                vm.SpeedMultiplier = -2;
+            }
             PendingSpeeds.Add((short)System.Math.Max(short.MinValue, System.Math.Min(short.MaxValue, vm.SpeedMultiplier)));
             var redraw = ArchitecturePending; //set once the command is queued, so if it is set, this tick runs it
             ArchitecturePending = false;
