@@ -260,6 +260,7 @@ namespace Simitone.Client.UI.Screens
 
         public void NeighSelection(ushort neighborhoodMode, bool moveInMode = false)
         {
+            Bg.Visible = true; //hidden while on a lot
             Content.Get().Neighborhood.PreparePersonDataFromObject = PersonGeneratorHelper.PreparePersonDataFromObject;
             Content.Get().Neighborhood.AddMissingNeighbors();
             TS1NeighPanel = new UINeighborhoodSelectionPanel(neighborhoodMode);
