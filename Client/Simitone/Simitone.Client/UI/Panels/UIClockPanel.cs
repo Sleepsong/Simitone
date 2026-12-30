@@ -154,6 +154,11 @@ namespace Simitone.Client.UI.Panels
 
         public void SwitchSpeed(int speed)
         {
+            var game = FSO.Client.UI.Framework.UIScreen.Current as Simitone.Client.UI.Screens.TS1GameScreen;
+            if (game != null && game.IsCoopGuest)
+            {
+                return; //only the host controls the clock
+            }
             if (VM.SpeedMultiplier == -1) return;
             switch (VM.SpeedMultiplier)
             {

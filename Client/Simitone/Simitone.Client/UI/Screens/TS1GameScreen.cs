@@ -26,6 +26,7 @@ using FSO.SimAntics.Utils;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Simitone.Client.Network.Coop;
 using Simitone.Client.UI.Controls;
 using Simitone.Client.UI.Panels;
 using Simitone.Client.UI.Panels.WorldUI;
@@ -52,6 +53,21 @@ namespace Simitone.Client.UI.Screens
         public FSO.SimAntics.VM vm { get; set; }
         public VMNetDriver Driver;
         public UISimitoneBg Bg;
+
+        //co-op play (experimental, see CoopOptions). The session itself lives in CoopManager, because it
+        //outlasts this screen. At most one of these is set.
+        public CoopHost CoopSession { get { return CoopManager.Host; } } //we are hosting
+        public CoopClient CoopGuest { get { return CoopManager.Guest; } } //we are following someone else's game
+        public bool IsCoopGuest { get { return CoopManager.IsGuest; } }
+        private bool GuestLotShown; //the guest's lot UI is added once the first lot state has arrived
+        private UILabel CoopStatusLabel; //what a guest is waiting for
+        private UILabel CoopStatusShadow;
+        private string CoopStatusShown;
+        private UIMobileAlert CoopLeaveAlert;
+        private UICoopPointers CoopPointers; //the other players' mouse pointers, while the neighbourhood is showing
+        private UIElasticButton GuestCoopButton; //a guest has none of the neighbourhood's buttons, so it gets the co-op one by itself
+        private UINeighbourhoodSwitcher TS1NeighSwitcher;
+        private ushort GuestNeighArea; //the area the guest's view of the host's neighbourhood shows
         public uint VisualBudget { get; set; }
 
         //for TS1 hybrid mode
@@ -204,7 +220,10 @@ namespace Simitone.Client.UI.Screens
 
             if (Content.Get().TS1)
             {
-                NeighSelection(mode);
+                CoopManager.Startup(); //hosting, if asked for, starts here: before any lot can load
+                //a guest coming back from Create-a-Family is shown the host's neighbourhood by CoopManager,
+                //once this screen is up. Everyone else starts at their own.
+                if (!CoopManager.IsGuest) NeighSelection(mode);
 
                 // Check for updates from GitHub releases
                 UpdateChecker.CheckForUpdatesAsync();
@@ -215,6 +234,7 @@ namespace Simitone.Client.UI.Screens
         public void StartMoveIn(int familyID)
         {
             MoveInFamily = familyID;
+            CoopManager.SetMoveIn(familyID);
         }
 
         public void NeighSelection(NeighSelectionMode mode)
@@ -229,8 +249,14 @@ namespace Simitone.Client.UI.Screens
             Content.Get().Neighborhood.AddMissingNeighbors();
             TS1NeighPanel = new UINeighborhoodSelectionPanel(neighborhoodMode);
             var switcher = new UINeighbourhoodSwitcher(TS1NeighPanel, neighborhoodMode, moveInMode);
+            TS1NeighSwitcher = switcher;
+            switcher.OnCoop += () => UICoopMenu.Show(this);
+            //guests are shown the area and the house the host is looking at
+            TS1NeighPanel.OnAreaChange += (area) => CoopManager.ShowArea(area);
+            TS1NeighPanel.OnHouseView += (house) => CoopManager.ViewHouse(house);
             TS1NeighPanel.OnHouseSelect += (house) =>
             {
+                if (IsCoopGuest) return; //joining someone else's game: the lot comes from them
                 if (MoveInFamily != null)
                 {
                     //move them in first
@@ -256,8 +282,271 @@ namespace Simitone.Client.UI.Screens
             };
             Add(TS1NeighPanel);
             Add(switcher);
+            BringCoopStatusToFront();
+            CoopManager.ShowNeighbourhood(neighborhoodMode, MoveInFamily);
             if (TestMode.TakeLot(out var testLot)) PlayHouse(testLot, switcher);
+            else if (CoopOptions.TakeJoin(out var coopAddress)) CoopManager.Join(coopAddress, this);
         }
+
+        /// <summary>
+        /// While the neighbourhood is showing in a co-op session, every player sees the others' mouse pointers on
+        /// it. This tells the others where ours is, and keeps theirs drawn on top.
+        /// </summary>
+        private void UpdateCoopPointers(FSO.Common.Rendering.Framework.Model.UpdateState state)
+        {
+            if (TS1NeighPanel == null || vm != null || !CoopManager.InSession)
+            {
+                if (CoopPointers != null)
+                {
+                    Remove(CoopPointers);
+                    CoopPointers = null;
+                }
+                CoopManager.ReportPointer(0, 0, false);
+                return;
+            }
+
+            if (CoopPointers == null)
+            {
+                CoopPointers = new UICoopPointers();
+                Add(CoopPointers);
+            }
+            else
+            {
+                //a house's details open over the neighbourhood: keep the pointers above them
+                var children = GetChildren();
+                if (children.Count > 0 && children[children.Count - 1] != CoopPointers)
+                {
+                    Remove(CoopPointers);
+                    Add(CoopPointers);
+                }
+            }
+            CoopPointers.Panel = TS1NeighPanel;
+
+            //our mouse, in the coordinates of the neighbourhood picture
+            var place = TS1NeighPanel.GlobalPoint(state.MouseState.Position.ToVector2());
+            CoopManager.ReportPointer(place.X, place.Y, true);
+        }
+
+        /// <summary>
+        /// Takes the neighbourhood view off the screen, if it is on it.
+        /// </summary>
+        private void RemoveNeighbourhood(bool closeHouse)
+        {
+            if (TS1NeighPanel != null)
+            {
+                if (closeHouse && TS1NeighPanel.LastHS != null)
+                {
+                    TS1NeighPanel.LastHS.Kill();
+                    TS1NeighPanel.LastHS = null;
+                }
+                Remove(TS1NeighPanel);
+                TS1NeighPanel = null;
+            }
+            if (TS1NeighSwitcher != null)
+            {
+                Remove(TS1NeighSwitcher);
+                TS1NeighSwitcher = null;
+            }
+        }
+
+        #region Following a host (co-op guest). Driven by CoopManager.
+
+        /// <summary>
+        /// Nothing of the host's to show right now: just the background, and the status line saying why.
+        /// </summary>
+        public void GuestHideNeighbourhood()
+        {
+            RemoveNeighbourhood(true);
+            MoveInFamily = null;
+            Bg.Visible = true;
+        }
+
+        /// <summary>
+        /// Shows the host's neighbourhood (which has been loaded in place of ours) as the host sees it: the same
+        /// area, with the same house's details open. It cannot be clicked; the host is the one choosing.
+        /// </summary>
+        public void GuestShowNeighbourhood(ushort area, int house, int moveInFamily, bool rebuild)
+        {
+            MoveInFamily = (moveInFamily < 0) ? (int?)null : moveInFamily; //the house details read differently when moving in
+            if (TS1NeighPanel == null || rebuild)
+            {
+                RemoveNeighbourhood(true);
+                TS1NeighPanel = new UINeighborhoodSelectionPanel(area) { ViewOnly = true };
+                GuestNeighArea = area;
+                Add(TS1NeighPanel);
+                BringCoopStatusToFront();
+            }
+            else if (GuestNeighArea != area)
+            {
+                TS1NeighPanel.ShowHouse(0);
+                TS1NeighPanel.PopulateScreen(area);
+                GuestNeighArea = area;
+            }
+            TS1NeighPanel.ShowHouse(house);
+        }
+
+        /// <summary>
+        /// The host is on a lot: get ready to be sent it. It appears once its state arrives (see VMRefreshed).
+        /// </summary>
+        public void GuestEnterLot()
+        {
+            RemoveNeighbourhood(true);
+            MoveInFamily = null;
+            ActiveFamily = null;
+            GuestLotShown = false;
+            CoopGuest.ResetDriver();
+            InitializeLot();
+            vm.MyUID = CoopGuest.PlayerID;
+        }
+
+        /// <summary>
+        /// The host left its lot for the neighbourhood or Create-a-Family. The session carries on.
+        /// </summary>
+        public void GuestLeaveLot()
+        {
+            CleanupLastWorld();
+            Downtown = false;
+            SavedLot = null;
+            Bg.Visible = true;
+        }
+
+        /// <summary>
+        /// The session we had joined is over: back to our own neighbourhood and our own objects.
+        /// </summary>
+        public void CoopEnded()
+        {
+            if (vm != null) CleanupLastWorld();
+            RemoveNeighbourhood(true);
+            MoveInFamily = null;
+            Downtown = false;
+            SavedLot = null;
+            CoopWorld.Restore();
+            CoopContentScanner.Restore();
+            NeighSelection(4);
+        }
+
+        #endregion
+
+        /// <summary>
+        /// Shows a line of text at the top of the screen telling a guest what it is waiting for, or removes it (null).
+        /// </summary>
+        private void SetCoopStatus(string text)
+        {
+            if (text == CoopStatusShown) return;
+            CoopStatusShown = text;
+            if (text == null)
+            {
+                if (CoopStatusLabel == null) return;
+                Remove(CoopStatusShadow);
+                Remove(CoopStatusLabel);
+                CoopStatusLabel = null;
+                CoopStatusShadow = null;
+                return;
+            }
+            if (CoopStatusLabel == null)
+            {
+                CoopStatusLabel = new UILabel();
+                CoopStatusLabel.Alignment = TextAlignment.Middle | TextAlignment.Center;
+                CoopStatusLabel.CaptionStyle = CoopStatusLabel.CaptionStyle.Clone();
+                CoopStatusLabel.CaptionStyle.Size = 19;
+                CoopStatusLabel.CaptionStyle.Color = Color.White;
+
+                CoopStatusShadow = new UILabel();
+                CoopStatusShadow.Alignment = TextAlignment.Middle | TextAlignment.Center;
+                CoopStatusShadow.CaptionStyle = CoopStatusLabel.CaptionStyle.Clone();
+                CoopStatusShadow.CaptionStyle.Color = Color.Black * 0.6f;
+
+                Add(CoopStatusShadow);
+                Add(CoopStatusLabel);
+            }
+            CoopStatusLabel.Size = new Vector2(ScreenWidth, 48);
+            CoopStatusLabel.Position = new Vector2(0, 24);
+            CoopStatusShadow.Size = CoopStatusLabel.Size;
+            CoopStatusShadow.Position = CoopStatusLabel.Position + new Vector2(2);
+            CoopStatusLabel.Caption = text;
+            CoopStatusShadow.Caption = text;
+        }
+
+        private void BringCoopStatusToFront()
+        {
+            if (GuestCoopButton != null)
+            {
+                Remove(GuestCoopButton);
+                Add(GuestCoopButton);
+            }
+            if (CoopStatusLabel == null) return;
+            Remove(CoopStatusShadow);
+            Remove(CoopStatusLabel);
+            Add(CoopStatusShadow);
+            Add(CoopStatusLabel);
+        }
+
+        /// <summary>
+        /// Until the host's lot is on screen a guest is shown the co-op button, top left where the host has it,
+        /// as its way to leave the session.
+        /// </summary>
+        private void UpdateGuestCoopButton()
+        {
+            var wanted = IsCoopGuest && (vm == null || !GuestLotShown);
+            if (wanted && GuestCoopButton == null)
+            {
+                GuestCoopButton = new UIElasticButton(Content.Get().CustomUI.Get("ngbh_coop.png").Get(GameFacade.GraphicsDevice));
+                GuestCoopButton.Position = new Vector2(17 + 48, 14 + 48);
+                GuestCoopButton.OnButtonClick += (btn) => UICoopMenu.Show(this);
+                Add(GuestCoopButton);
+            }
+            else if (!wanted && GuestCoopButton != null)
+            {
+                Remove(GuestCoopButton);
+                GuestCoopButton = null;
+            }
+        }
+
+        /// <summary>
+        /// Whether the local player may take control of this Sim. In co-op, only a Sim that another player
+        /// in the session is controlling right now is off limits. (Sims keep the ID of whoever had them last,
+        /// including players that left and the host's own earlier picks, so a non-zero ID alone means nothing.)
+        /// </summary>
+        public bool CanControl(VMEntity sim)
+        {
+            if (sim.PersistID == 0 || sim.PersistID == vm.MyUID) return true;
+            if (IsCoopGuest) return !CoopGuest.Players.Contains(sim.PersistID);
+            return !((Driver as CoopServerDriver)?.IsConnectedPlayer(sim.PersistID) ?? false);
+        }
+
+        /// <summary>
+        /// Whether this Sim is one the player's household can control on this lot. Normally that is the family's
+        /// active members: everyone at home, but only the Sim who made the trip on a community lot. In co-op it is
+        /// any member of the family who is on the lot, so a second player has someone to play when a relative
+        /// came along.
+        /// </summary>
+        public bool IsPlayable(VMEntity sim)
+        {
+            var family = vm?.TS1State?.CurrentFamily;
+            if (family == null || !(sim is VMAvatar)) return false;
+            var guid = sim.Object.OBJ.GUID;
+            var members = (IsCoopGuest || CoopSession != null) ? family.FamilyGUIDs : family.RuntimeSubset;
+            return members != null && members.Contains(guid);
+        }
+
+        /// <summary>
+        /// Whether this player is the one to be asked a blocking question (a chance card, where to travel...)
+        /// raised for this Sim. In co-op that is whoever controls the Sim, or the host if nobody does. The game
+        /// waits for everyone meanwhile, and whoever answers answers for all.
+        /// </summary>
+        public bool AnswersDialogFor(VMEntity caller)
+        {
+            if (!IsCoopGuest && !HasCoopGuests) return true;
+            var owner = caller?.PersistID ?? 0;
+            if (owner != 0 && owner == vm.MyUID) return true;
+            if (IsCoopGuest) return false;
+            return !((Driver as CoopServerDriver)?.IsConnectedPlayer(owner) ?? false);
+        }
+
+        /// <summary>
+        /// True while we host and at least one guest is playing. Build and buy mode then leave the game running.
+        /// </summary>
+        public bool HasCoopGuests { get { return CoopManager.HasGuests; } }
 
         public void PlayHouse(short house, UIElement switcher)
         {
@@ -266,6 +555,8 @@ namespace Simitone.Client.UI.Screens
             InitializeLot(Content.Get().Neighborhood.GetHousePath(house), false);// "UserData/Houses/House21.iff"
             Remove(TS1NeighPanel);
             if (switcher != null) Remove(switcher);
+            TS1NeighPanel = null;
+            TS1NeighSwitcher = null;
         }
 
         public void MoveInAndPlay(short house, int family, UIElement switcher)
@@ -283,6 +574,7 @@ namespace Simitone.Client.UI.Screens
             family.ValueInArch = 0;
             Content.Get().Neighborhood.MoveOut(houseID);
             TS1NeighPanel.SelectHouse(houseID);
+            CoopManager.NeighbourhoodChanged();
         }
 
         public override void GameResized()
@@ -345,6 +637,11 @@ namespace Simitone.Client.UI.Screens
             //3 speed is 10x
 
             if (vm == null) return;
+            if (IsCoopGuest)
+            {
+                //the host owns the clock. Every tick it sends carries the speed to run it at.
+                return;
+            }
             if (vm.SpeedMultiplier == -1) return;
 
             switch (vm.SpeedMultiplier)
@@ -407,6 +704,27 @@ namespace Simitone.Client.UI.Screens
 
         public override void Update(FSO.Common.Rendering.Framework.Model.UpdateState state)
         {
+            //a guest is told what it is waiting for; a host at the neighbourhood, that it is hosting and for whom
+            SetCoopStatus(CoopManager.Status ?? ((TS1NeighPanel != null && vm == null) ? CoopManager.HostStatus : null));
+            UpdateCoopPointers(state);
+            UpdateGuestCoopButton();
+            //a guest that is not on a lot yet (watching the host's neighbourhood, or waiting) has no buttons of
+            //its own, so Escape offers the way out
+            if (IsCoopGuest && (vm == null || !GuestLotShown) && CoopLeaveAlert == null && state.NewKeys.Contains(Keys.Escape))
+            {
+                CoopLeaveAlert = new UIMobileAlert(new UIAlertOptions()
+                {
+                    Title = "Co-op",
+                    Message = "Leave the host's game and go back to your own neighbourhood?",
+                    Buttons = UIAlertButton.YesNo(
+                        (b) => { CoopLeaveAlert.Close(); CoopLeaveAlert = null; CoopManager.Leave(); },
+                        (b) => { CoopLeaveAlert.Close(); CoopLeaveAlert = null; })
+                });
+                GlobalShowDialog(CoopLeaveAlert, true);
+            }
+            //away from home the family is only activated once the lot is running, after the state we were sent
+            if (IsCoopGuest && vm != null) ActiveFamily = vm.TS1State?.CurrentFamily;
+
             GameFacade.Game.IsFixedTimeStep = (vm == null || vm.Ready);
             
             Visible = World?.Visible != false && World?.State.Cameras.HideUI != true;
@@ -425,7 +743,7 @@ namespace Simitone.Client.UI.Screens
                 GameThread.NextUpdate((FSO.Common.Rendering.Framework.Model.UpdateState ustate) => ChangeSpeedTo(0));
             }
             base.Update(state);
-            UpdateAutoFastForward();
+            if (!IsCoopGuest) UpdateAutoFastForward();
 
             // Update weather effects (sounds and terrain)
             UpdateWeatherEffects();
@@ -572,6 +890,7 @@ namespace Simitone.Client.UI.Screens
         public void CleanupLastWorld()
         {
             if (vm == null) return;
+            CoopManager.LeaveLot(); //guests are told where we go next when we get there
 
             //clear our cache too, if the setting lets us do that
             TimedReferenceController.Clear();
@@ -616,7 +935,14 @@ namespace Simitone.Client.UI.Screens
             GameFacade.Scenes.Add(World);
 
             var globalLink = new VMTS1GlobalLinkStub();
-            Driver = new VMServerDriver(globalLink);
+            if (IsCoopGuest) Driver = CoopGuest.Driver;
+            else if (CoopManager.Host != null)
+            {
+                var coopDriver = new CoopServerDriver(globalLink);
+                Driver = coopDriver;
+                CoopManager.EnterLot(coopDriver);
+            }
+            else Driver = new VMServerDriver(globalLink);
 
             vm = new VM(new VMContext(World), Driver, new UIHeadlineRendererProvider());
             vm.ListenBHAVChanges();
@@ -630,7 +956,7 @@ namespace Simitone.Client.UI.Screens
             PendingWeatherData = null;
 
             LotControl = new UILotControl(vm, World);
-            this.AddAt(0, LotControl);
+            if (!IsCoopGuest) this.AddAt(0, LotControl); //a guest has no lot to show yet. see VMRefreshed
 
             if (m_ZoomLevel > 3)
             {
@@ -921,6 +1247,7 @@ namespace Simitone.Client.UI.Screens
 
         private void VMLotSwitch(uint lotId)
         {
+            if (IsCoopGuest) return; //the host switches, then sends us the new lot
             vm.SpeedMultiplier = 0;
             if ((short)lotId == -1)
             {
@@ -932,6 +1259,21 @@ namespace Simitone.Client.UI.Screens
         private void VMRefreshed()
         {
             if (vm == null) return;
+            if (IsCoopGuest)
+            {
+                //a lot state arrived from the host: on joining, when the host changes lot, or to fix a desync
+                ActiveFamily = vm.TS1State.CurrentFamily;
+                if (!GuestLotShown)
+                {
+                    GuestLotShown = true;
+                    CoopManager.GuestLotShown();
+                    this.AddAt(0, LotControl);
+                    GameFacade.Cursor.SetCursor(CursorType.Normal);
+                    ZoomLevel = 1;
+                    Frontend = new UISimitoneFrontend(this);
+                    this.Add(Frontend);
+                }
+            }
             LotControl.ActiveEntity = null;
             LotControl.RefreshCut();
         }
@@ -962,7 +1304,7 @@ namespace Simitone.Client.UI.Screens
             {
                 if (CloseAlert == null)
                 {
-                    var canSave = vm != null;
+                    var canSave = vm != null && !IsCoopGuest;
                     CloseAlert = new UIMobileAlert(new FSO.Client.UI.Controls.UIAlertOptions
                     {
                         Title = GameFacade.Strings.GetString("153", "1"), //quit?
@@ -988,6 +1330,11 @@ namespace Simitone.Client.UI.Screens
 
         public void ReturnToNeighbourhood()
         {
+            if (IsCoopGuest)
+            {
+                ExitLot(); //the lot is the host's to save
+                return;
+            }
             if (CloseAlert == null)
             {
                 CloseAlert = new UIMobileAlert(new FSO.Client.UI.Controls.UIAlertOptions
@@ -1007,6 +1354,7 @@ namespace Simitone.Client.UI.Screens
 
         public void Save()
         {
+            if (IsCoopGuest) return; //the lot and neighbourhood belong to the host
             //save the house first
             var iff = new IffFile();
             vm.TS1State.UpdateSIMI(vm);
@@ -1071,7 +1419,14 @@ namespace Simitone.Client.UI.Screens
 
         public void ExitLot()
         {
+            if (IsCoopGuest)
+            {
+                CoopManager.Leave(); //ends in CoopEnded, which brings our own neighbourhood back
+                return;
+            }
             CleanupLastWorld();
+            CoopWorld.Restore(); //a guest that had the host's neighbourhood loaded gets its own back
+            CoopContentScanner.Restore(); //and its own objects
             NeighSelection(CurrentNeighborhoodMode);
             Downtown = false;
             SavedLot = null;

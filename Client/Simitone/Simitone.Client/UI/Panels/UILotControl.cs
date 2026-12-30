@@ -89,6 +89,7 @@ namespace Simitone.Client.UI.Panels
         private int OldMX;
         private int OldMY;
         private bool FoundMe; //if false and avatar changes, center. Should center on join lot.
+        private int GuestPickWait; //frames until a co-op guest without a Sim next looks for a free one
 
         public bool RMBScroll;
         private int RMBScrollX;
@@ -207,6 +208,10 @@ namespace Simitone.Client.UI.Panels
             if (info == null) return; //return if we're just clearing a dialog.
 
             if (!ShowSimanticsExceptions && info.Title == "SimAntics Exception!")
+                return;
+
+            //in co-op a question goes to one player only: whoever controls the Sim it is about
+            if (info.Block && info.Title != "SimAntics Exception!" && (Parent as TS1GameScreen)?.AnswersDialogFor(info.Caller) == false)
                 return;
 
             var options = new UIAlertOptions
@@ -786,9 +791,21 @@ namespace Simitone.Client.UI.Panels
                 }
 
                 // Fallback: if no sim with expected PersistID, take control of any available avatar
-                if (!FoundMe && ActiveEntity == null && vm.Context.ObjectQueries.Avatars.Count > 0)
+                var coopGame = Parent as TS1GameScreen;
+                var isGuest = coopGame?.IsCoopGuest == true;
+                if (isGuest && ActiveEntity == null && GuestPickWait > 0) GuestPickWait--;
+                if ((!FoundMe || (isGuest && GuestPickWait == 0)) && ActiveEntity == null && vm.Context.ObjectQueries.Avatars.Count > 0)
                 {
                     var fallbackAvatar = vm.Context.ObjectQueries.Avatars.FirstOrDefault();
+                    if (isGuest)
+                    {
+                        //a guest takes a family member nobody controls, or just watches while there is none.
+                        //It keeps looking: one may turn up later, or after moving to another lot.
+                        fallbackAvatar = vm.Context.ObjectQueries.Avatars.FirstOrDefault(x =>
+                            coopGame.IsPlayable(x) && coopGame.CanControl(x) && !((VMAvatar)x).IsPet);
+                        FoundMe = true;
+                        GuestPickWait = 90;
+                    }
                     if (fallbackAvatar != null)
                     {
                         // Send change control command to properly select this sim
@@ -941,7 +958,8 @@ namespace Simitone.Client.UI.Panels
                             if (clickedObjId > 0)
                             {
                                 var clickedObj = vm.GetObjectById(clickedObjId);
-                                if (clickedObj is VMAvatar && vm.TS1State.CurrentFamily?.RuntimeSubset.Contains(clickedObj.Object.OBJ.GUID) == true)
+                                var clickGame = Parent as TS1GameScreen;
+                                if (clickGame != null && clickGame.IsPlayable(clickedObj) && clickGame.CanControl(clickedObj))
                                 {
                                     // Switch to this family member
                                     vm.SendCommand(new VMNetChangeControlCmd() { TargetID = clickedObj.ObjectID });
