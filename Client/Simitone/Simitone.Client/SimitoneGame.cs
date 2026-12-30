@@ -196,6 +196,7 @@ namespace Simitone.Client
             this.IsFixedTimeStep = true;
 
             WorldContent.Init(this.Services, Content.RootDirectory);
+            base.Screen.Layers.Add(new Utils.HeldMouseLayer());
             base.Screen.Layers.Add(SceneMgr);
             base.Screen.Layers.Add(uiLayer);
             GameFacade.LastUpdateState = base.Screen.State;
