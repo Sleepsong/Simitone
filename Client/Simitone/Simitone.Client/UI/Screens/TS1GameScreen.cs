@@ -624,9 +624,13 @@ namespace Simitone.Client.UI.Screens
             }
             switch (info.Operand?.Type ?? VMDialogType.Message)
             {
-                case VMDialogType.Message:
                 case VMDialogType.YesNo:
                 case VMDialogType.YesNoCancel:
+                    //a choice in something a player told their Sim to do, such as a phone call, is that player's. What follows
+                    //from it can be at a higher priority, such as getting in the cab they called
+                    if (info.Caller?.Thread?.ActiveAction?.Priority >= (short)FSO.SimAntics.Engine.VMQueuePriority.UserDriven) return CoopPlayerOf(info.Caller);
+                    return 0;
+                case VMDialogType.Message:
                 case VMDialogType.Sims1Tutorial:
                     return 0;
             }
