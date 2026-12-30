@@ -284,7 +284,8 @@ namespace Simitone.Client.UI.Panels
                         {
                             ActorUID = info.Caller.PersistID,
                             ResponseCode = (byte)((result > 0) ? 1 : 0),
-                            ResponseText = result.ToString()
+                            //without a number the script hangs up. Any number is taken for a neighbour's, even -1
+                            ResponseText = (result > 0) ? result.ToString() : ""
                         });
                         BlockingDialog = null;
                     };
