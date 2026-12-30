@@ -252,13 +252,18 @@ namespace Simitone.Client.Network.Coop
                     case CoopFrameKind.Tick:
                         if (PlayerID == 0 || frame.Data.Length < 1) break;
                         var count = frame.Data[0];
-                        var headerSize = 1 + count * 2;
+                        var headerSize = 1 + count * 6;
                         if (frame.Data.Length < headerSize) break;
                         var speeds = new short[count];
-                        for (int i = 0; i < count; i++) speeds[i] = BitConverter.ToInt16(frame.Data, 1 + i * 2);
+                        var budgets = new int[count];
+                        for (int i = 0; i < count; i++)
+                        {
+                            speeds[i] = BitConverter.ToInt16(frame.Data, 1 + i * 2);
+                            budgets[i] = BitConverter.ToInt32(frame.Data, 1 + count * 2 + i * 4);
+                        }
                         var ticks = new byte[frame.Data.Length - headerSize];
                         Buffer.BlockCopy(frame.Data, headerSize, ticks, 0, ticks.Length);
-                        Driver.EnqueueTicks(ticks, speeds, PendingWorld);
+                        Driver.EnqueueTicks(ticks, speeds, budgets, PendingWorld);
                         PendingWorld = null;
                         break;
                     case CoopFrameKind.Players:

@@ -15,6 +15,7 @@ namespace Simitone.Client.Network.Coop
     /// The host's VM driver while a co-op session is open. It is FreeSO's server driver with the
     /// TS1 specific rules FreeSO does not have:
     ///  - the game speed of every tick is recorded, so guests can run each tick at the host's speed;
+    ///  - so is the family's money, as purchases are paid for on the host alone, outside the simulation;
     ///  - guests do not get a Sim assigned (or sent off the lot) by the TSO join/leave commands;
     ///  - nobody can take a Sim that another connected player controls, and guests can only take family members.
     /// </summary>
@@ -42,6 +43,9 @@ namespace Simitone.Client.Network.Coop
         private readonly List<short> PendingSpeeds = new List<short>();
         //tick packets are kept by the base driver to catch up joining players, so remember the speeds for each
         private readonly ConditionalWeakTable<byte[], short[]> SpeedsByPacket = new ConditionalWeakTable<byte[], short[]>();
+        private readonly List<int> PendingBudgets = new List<int>();
+        private readonly ConditionalWeakTable<byte[], int[]> BudgetsByPacket = new ConditionalWeakTable<byte[], int[]>();
+        public const int NoBudget = int.MinValue; //no family on the lot
         //Sims claimed by a command that has not run yet, so two players cannot take the same Sim in one tick
         private readonly Dictionary<short, uint> PendingClaims = new Dictionary<short, uint>();
         private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
@@ -51,8 +55,11 @@ namespace Simitone.Client.Network.Coop
             //subscribed first, so the speeds are stored before any other handler asks for them
             OnTickBroadcast += (msg, ignore) =>
             {
+                RecordBudget(); //sent from inside the last of these ticks, but after it has run
                 SpeedsByPacket.AddOrUpdate(msg.Data, PendingSpeeds.ToArray());
+                BudgetsByPacket.AddOrUpdate(msg.Data, PendingBudgets.ToArray());
                 PendingSpeeds.Clear();
+                PendingBudgets.Clear();
             };
         }
 
@@ -64,6 +71,19 @@ namespace Simitone.Client.Network.Coop
             return SpeedsByPacket.TryGetValue(packet, out var speeds) ? speeds : null;
         }
 
+        /// <summary>
+        /// The family's money on the host after each tick of this packet, or null if it is not a tick packet.
+        /// </summary>
+        public int[] GetBudgets(byte[] packet)
+        {
+            return BudgetsByPacket.TryGetValue(packet, out var budgets) ? budgets : null;
+        }
+
+        private void RecordBudget()
+        {
+            if (PendingBudgets.Count < PendingSpeeds.Count) PendingBudgets.Add(VM?.TS1State?.CurrentFamily?.Budget ?? NoBudget);
+        }
+
         public override bool Tick(VM vm)
         {
             VM = vm;
@@ -71,6 +91,7 @@ namespace Simitone.Client.Network.Coop
             if (TicksSinceFreshSync < FRESH_SYNC_COOLDOWN) TicksSinceFreshSync++;
             PendingSpeeds.Add((short)System.Math.Max(short.MinValue, System.Math.Min(short.MaxValue, vm.SpeedMultiplier)));
             var result = base.Tick(vm);
+            RecordBudget();
             //again, now: a lot is loaded by a command inside the tick, and the state for guests is taken at the
             //end of that same tick. It is written out in the background with this part last, well after we return.
             FixSimulationInfo(vm);

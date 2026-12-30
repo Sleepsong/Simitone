@@ -466,15 +466,20 @@ namespace Simitone.Client.Network.Coop
             if (conn == null) return; //the host's own local client
 
             var speeds = Driver?.GetSpeeds(packet);
+            var budgets = Driver?.GetBudgets(packet);
             if (speeds == null && Driver?.SyncWorld != null)
             {
                 //not a packet of ticks, so it is a lot state. The neighbourhood it belongs to goes first.
                 conn.Send(CoopFrameKind.World, Driver.SyncWorld);
             }
             var count = (speeds == null || speeds.Length > 255) ? 0 : speeds.Length;
-            var header = new byte[1 + count * 2];
+            var header = new byte[1 + count * 6];
             header[0] = (byte)count;
-            for (int i = 0; i < count; i++) BitConverter.TryWriteBytes(new Span<byte>(header, 1 + i * 2, 2), speeds[i]);
+            for (int i = 0; i < count; i++)
+            {
+                BitConverter.TryWriteBytes(new Span<byte>(header, 1 + i * 2, 2), speeds[i]);
+                BitConverter.TryWriteBytes(new Span<byte>(header, 1 + count * 2 + i * 4, 4), budgets[i]);
+            }
             conn.Send(CoopFrameKind.Tick, header, packet);
         }
 

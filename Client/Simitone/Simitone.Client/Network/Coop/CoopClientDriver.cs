@@ -20,6 +20,7 @@ namespace Simitone.Client.Network.Coop
         {
             public VMNetTick Tick;
             public short? Speed;
+            public int Budget; //the family's money once this tick has run
             public byte[] World; //the host's neighbourhood, to load before this tick (which loads a lot state)
         }
 
@@ -53,10 +54,10 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>
-        /// Queues a packet of ticks from the host. speeds has one entry per tick, or is empty when unknown.
+        /// Queues a packet of ticks from the host. speeds and budgets have one entry per tick, or are empty when unknown.
         /// world is the packed neighbourhood to load before the first of them, if any.
         /// </summary>
-        public void EnqueueTicks(byte[] data, short[] speeds, byte[] world = null)
+        public void EnqueueTicks(byte[] data, short[] speeds, int[] budgets, byte[] world = null)
         {
             var list = new VMNetTickList();
             try
@@ -82,6 +83,7 @@ namespace Simitone.Client.Network.Coop
                 {
                     Tick = list.Ticks[i],
                     Speed = hasSpeeds ? speeds[i] : (short?)null,
+                    Budget = hasSpeeds ? budgets[i] : CoopServerDriver.NoBudget,
                     World = (i == 0) ? world : null
                 });
             }
@@ -155,7 +157,13 @@ namespace Simitone.Client.Network.Coop
                     vm.LastSpeedMultiplier = CoopWorld.AppliedWorld?.ResumeSpeed ?? 0;
                     LastTick = next.Tick.TickID;
                 }
-                else InternalTick(vm, next.Tick);
+                else
+                {
+                    InternalTick(vm, next.Tick);
+                    //the host pays for what anyone buys, builds or sells, and no command says so
+                    var family = vm.TS1State?.CurrentFamily;
+                    if (next.Budget != CoopServerDriver.NoBudget && family != null) family.Budget = next.Budget;
+                }
                 if (vm.FSOVAsyncLoading) return false; //a lot state is still loading
                 if (timer.ElapsedMilliseconds > MAX_TICK_MS) break;
             }

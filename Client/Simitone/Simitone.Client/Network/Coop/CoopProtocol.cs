@@ -26,7 +26,7 @@ namespace Simitone.Client.Network.Coop
         //host -> guest
         Welcome = 16,     //uint32 the guest's player ID in the VM, string host game version, int32 n, byte[n] a packed CoopManifest
         Reject = 17,      //string reason
-        Tick = 18,        //byte n, int16[n] game speed for each tick (n is 0 when unknown), then a serialized VMNetTickList
+        Tick = 18,        //byte n, int16[n] game speed for each tick (n is 0 when unknown), int32[n] the family's money after each, then a serialized VMNetTickList
         Direct = 19,      //a serialized VMNetCommand, run immediately by this guest only
         Players = 21,     //int32 n, uint32[n] the player IDs of everyone in the session, the host's first
         ContentFile = 22, //int32 index into the host's manifest, then that file's bytes
