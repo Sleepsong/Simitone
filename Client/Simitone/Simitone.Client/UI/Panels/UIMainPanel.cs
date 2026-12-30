@@ -332,7 +332,13 @@ namespace Simitone.Client.UI.Panels
             if (SubPanel != null) GameFacade.Screens.Tween.To(SubPanel, 0.3f, new Dictionary<string, float>() { { "Opacity", opacity } }, TweenQuad.EaseOut);
             GameFacade.Screens.Tween.To(Switcher.MainButton, 0.3f, new Dictionary<string, float>() { { "Opacity", opacity } }, TweenQuad.EaseOut);
             GameFacade.Screens.Tween.To(Game.LotControl.PickupPanel, 0.3f, new Dictionary<string, float>() { { "Opacity", 1-opacity } }, TweenQuad.EaseOut);
-            if (opacity == 0) Switcher.Close();
+            if (opacity == 0)
+            {
+                Switcher.Close();
+                //the catalog is still there while it cannot be seen, and would take the clicks meant to sell
+                Game.LotControl.PickupPanel.SetWidth((int)CurWidth);
+                SendToFront(Game.LotControl.PickupPanel);
+            }
         }
 
         private void UpdateWidth()

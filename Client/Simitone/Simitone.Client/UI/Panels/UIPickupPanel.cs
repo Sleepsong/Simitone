@@ -58,6 +58,12 @@ namespace Simitone.Client.UI.Panels
                 ListenForMouse(new Rectangle(0, 0, 400, 128), new UIMouseEvent(OnMouseEvent));
         }
 
+        /// <summary>How much of the panel under this one can be clicked to sell.</summary>
+        public void SetWidth(int width)
+        {
+            ClickHandler.Region.Width = Math.Max(400, width);
+        }
+
         private void OnMouseEvent(UIMouseEventType type, UpdateState state)
         {
             if (type == UIMouseEventType.MouseDown)
