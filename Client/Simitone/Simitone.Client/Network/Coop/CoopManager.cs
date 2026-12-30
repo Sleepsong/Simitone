@@ -93,6 +93,7 @@ namespace Simitone.Client.Network.Coop
         {
             if (Host != null || Guest != null) return false;
             var session = new CoopHost();
+            CoopServerDriver.ForgetSims();
             try
             {
                 session.Start(port);

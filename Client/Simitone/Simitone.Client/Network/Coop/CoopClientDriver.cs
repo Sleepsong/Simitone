@@ -163,7 +163,10 @@ namespace Simitone.Client.Network.Coop
                 }
                 else
                 {
+                    var switches = next.Tick.Commands.Where(x => x.Command is VMNetChangeControlCmd).ToList();
+                    var camera = CoopCamera.Save(vm);
                     InternalTick(vm, next.Tick);
+                    if (switches.Count > 0) camera.Restore(vm, switches.Any(x => x.Command.ActorUID == vm.MyUID));
                     //the host pays for what anyone buys, builds or sells, and no command says so
                     var family = vm.TS1State?.CurrentFamily;
                     if (next.Budget != CoopServerDriver.NoBudget && family != null) family.Budget = next.Budget;

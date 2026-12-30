@@ -53,6 +53,97 @@ namespace Simitone.Client.Network.Coop
         public bool? LoadingSimless;
         private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
 
+        //the Sim (by GUID) each player last controlled, to give it back to them on the next lot
+        private static readonly Dictionary<uint, uint> LastSims = new Dictionary<uint, uint>();
+
+        /// <summary>
+        /// The host arriving on a lot. The base command gives the host the first family member there, and on a trip that
+        /// one Sim made alone, that is the Sim. This gives every player the one they had before instead. It has to happen
+        /// in the command: the state guests are sent is taken in the same tick.
+        /// </summary>
+        private class HostJoinCmd : VMNetSimJoinCmd
+        {
+            static HostJoinCmd()
+            {
+                //commands are looked up by type. Guests never see this one: they are sent the lot as it leaves it
+                VMNetCommand.ReverseMap[typeof(HostJoinCmd)] = VMCommandType.SimJoin;
+            }
+
+            private readonly CoopServerDriver Driver;
+
+            public HostJoinCmd(CoopServerDriver driver, VMNetSimJoinCmd original)
+            {
+                Driver = driver;
+                ActorUID = original.ActorUID;
+                AvatarState = original.AvatarState;
+            }
+
+            public override bool Execute(VM vm)
+            {
+                var result = base.Execute(vm);
+                var family = vm.TS1State?.CurrentFamily?.FamilyGUIDs;
+                if (family == null) return result;
+                var sims = vm.Entities.OfType<VMAvatar>().Where(x => family.Contains(x.Object.OBJ.GUID)).ToList();
+                var returned = new Dictionary<uint, VMAvatar>();
+                foreach (var player in Driver.GuestIDs.Append(ActorUID))
+                {
+                    if (!LastSims.TryGetValue(player, out var guid)) continue;
+                    var sim = sims.FirstOrDefault(x => x.Object.OBJ.GUID == guid);
+                    if (sim != null && !returned.ContainsValue(sim)) returned[player] = sim;
+                }
+
+                var taken = sims.FirstOrDefault(x => x.PersistID == ActorUID);
+                if (taken != null && (returned.ContainsKey(ActorUID) || returned.ContainsValue(taken)))
+                {
+                    vm.Context.ObjectQueries.RemoveAvatarPersist(ActorUID);
+                    taken.PersistID = 0;
+                }
+                foreach (var pair in returned)
+                {
+                    pair.Value.PersistID = pair.Key;
+                    vm.Context.ObjectQueries.RegisterAvatarPersist(pair.Value, pair.Key);
+                }
+                if (returned.TryGetValue(ActorUID, out var own)) vm.SetGlobalValue(3, own.ObjectID); //the selected Sim
+                return result;
+            }
+        }
+
+        /// <summary>For a new session, whose guests are not the last one's.</summary>
+        public static void ForgetSims()
+        {
+            LastSims.Clear();
+        }
+
+        private static VMAvatar SimOf(VM vm, uint player)
+        {
+            var sim = vm.GetAvatarByPersist(player);
+            return (sim != null && !sim.Dead && sim.PersistID == player) ? sim : null;
+        }
+
+        /// <summary>
+        /// Gives players who control nobody the Sim they had last, if it has turned up: on a trip, that is a moment
+        /// after the lot is loaded. Until then nobody else can take it (see <see cref="CanTakeControl"/>).
+        /// </summary>
+        private void ReturnSims(VM vm)
+        {
+            if (GuestIDs.Count == 0 || vm.Context.Architecture == null) return;
+            foreach (var player in GuestIDs.Append(vm.MyUID))
+            {
+                if (SimOf(vm, player) != null || PendingClaims.ContainsValue(player) || !LastSims.TryGetValue(player, out var guid)) continue;
+                var sim = vm.Context.ObjectQueries.Avatars.FirstOrDefault(x => x.Object.OBJ.GUID == guid);
+                if (sim != null && CanTakeControl(player, sim.ObjectID)) SendCommand(new VMNetChangeControlCmd { ActorUID = player, TargetID = sim.ObjectID });
+            }
+        }
+
+        private void RememberSims(VM vm)
+        {
+            foreach (var player in GuestIDs.Append(vm.MyUID))
+            {
+                var sim = vm.GetAvatarByPersist(player);
+                if (sim != null && sim.PersistID == player) LastSims[player] = sim.Object.OBJ.GUID;
+            }
+        }
+
         public CoopServerDriver(IVMTSOGlobalLink globalLink) : base(globalLink)
         {
             //subscribed first, so the speeds are stored before any other handler asks for them
@@ -103,8 +194,14 @@ namespace Simitone.Client.Network.Coop
             var redraw = ArchitecturePending; //set once the command is queued, so if it is set, this tick runs it
             ArchitecturePending = false;
             Utils.SimOutfits.Complete(vm);
+            ReturnSims(vm);
+            var camera = CoopCamera.Save(vm);
+            var switching = PendingClaims.Count > 0;
+            var ownSwitch = PendingClaims.ContainsValue(vm.MyUID);
             var result = base.Tick(vm);
+            if (switching) camera.Restore(vm, ownSwitch);
             RecordBudget();
+            RememberSims(vm);
             if (LoadingSimless != null)
             {
                 //before the state guests get is accompanied with the rest, below
@@ -219,6 +316,8 @@ namespace Simitone.Client.Network.Coop
                 return;
             }
 
+            if (cmd is VMNetSimJoinCmd join && GuestIDs.Count > 0) cmd = new HostJoinCmd(this, join);
+
             if (GuestIDs.Count > 0)
             {
                 //A lot that was just built from a house file is not quite the same as that lot saved and loaded
@@ -275,6 +374,13 @@ namespace Simitone.Client.Network.Coop
 
             if (target.PersistID != actor && IsConnectedPlayer(target.PersistID)) return false;
             if (PendingClaims.TryGetValue(targetID, out var claimer) && claimer != actor) return false;
+
+            foreach (var pair in LastSims)
+            {
+                //another player's, about to be given back to them
+                if (pair.Key != actor && pair.Value == target.Object.OBJ.GUID && IsConnectedPlayer(pair.Key) && SimOf(VM, pair.Key) == null
+                    && !(LastSims.TryGetValue(actor, out var own) && own == pair.Value)) return false;
+            }
 
             if (CoopProtocol.IsGuestID(actor))
             {

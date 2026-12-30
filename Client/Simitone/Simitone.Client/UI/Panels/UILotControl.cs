@@ -89,7 +89,8 @@ namespace Simitone.Client.UI.Panels
         private int OldMX;
         private int OldMY;
         private bool FoundMe; //if false and avatar changes, center. Should center on join lot.
-        private bool CenterOnArrival; //our Sim is not on the lot yet (still in the car, say): center on them once they are
+        private bool Arriving = true; //the lot has only just appeared: the camera is on our Sim, or waiting for them (see FollowArrival)
+        private int ArrivedFrames;
         private int GuestPickWait; //frames until a co-op guest without a Sim next looks for a free one
 
         public bool RMBScroll;
@@ -362,21 +363,35 @@ namespace Simitone.Client.UI.Panels
             TS1NeighSelector = null;
         }
 
-        private static bool IsOnLot(VMEntity entity)
+        /// <summary>
+        /// Whether a Sim is somewhere the camera can look at: not off the lot, nor at the very edge of it, where cars come in.
+        /// </summary>
+        public static bool IsOnLot(VMEntity entity)
         {
             var room = entity.WorldUI?.Room ?? 0;
-            return entity.Position != LotTilePos.OUT_OF_WORLD && room != 0 && room != 65531; //as World.CenterTo sees it
+            if (entity.Position == LotTilePos.OUT_OF_WORLD || room == 0 || room == 65531) return false; //as World.CenterTo sees it
+            var size = entity.Thread?.Context.Architecture?.Width ?? 64;
+            return entity.Position.TileX >= 2 && entity.Position.TileY >= 2 && entity.Position.TileX < size - 2 && entity.Position.TileY < size - 2;
         }
 
         /// <summary>
-        /// Taking control of a Sim centers on them, but only if they are on the lot. After a trip home they are still
-        /// in the car, and the camera would be left wherever it was. Show the mailbox until they get out.
+        /// Coming home from a trip, Sims are still in the car, and not where the lot was saved with them. So show the
+        /// mailbox until ours (or, if we have none, the one there is to watch) gets out, and stay on them for a moment.
         /// </summary>
-        private void WaitForArrival(VMEntity sim)
+        private void FollowArrival()
         {
-            if (IsOnLot(sim)) return;
-            CenterOnLandmark();
-            CenterOnArrival = true;
+            //looked up each time, as the lot can be reloaded meanwhile and every Sim replaced
+            var sim = ActiveEntity ?? vm.Context.ObjectQueries.Avatars.FirstOrDefault(x => (Parent as TS1GameScreen)?.IsPlayable(x) == true);
+            if (sim != null && IsOnLot(sim))
+            {
+                World.CenterTo(sim.WorldUI);
+                if (++ArrivedFrames > 60) Arriving = false;
+            }
+            else
+            {
+                CenterOnLandmark();
+                ArrivedFrames = 0;
+            }
         }
 
         private void CenterOnLandmark()
@@ -878,20 +893,21 @@ namespace Simitone.Client.UI.Panels
                     // Send change control command to ensure sim is properly selected
                     // This sets PersistID, registers in ObjectQueries, sets Global 3, and centers camera
                     vm.SendCommand(new VMNetChangeControlCmd() { TargetID = ActiveEntity.ObjectID });
-                    WaitForArrival(ActiveEntity);
                     FoundMe = true;
                 }
 
                 // Fallback: if no sim with expected PersistID, take control of any available avatar
                 var coopGame = Parent as TS1GameScreen;
                 var isGuest = coopGame?.IsCoopGuest == true;
-                if (isGuest && ActiveEntity == null && GuestPickWait > 0) GuestPickWait--;
-                if ((!FoundMe || (isGuest && GuestPickWait == 0)) && ActiveEntity == null && vm.Context.ObjectQueries.Avatars.Count > 0)
+                var shared = isGuest || coopGame?.HasCoopGuests == true;
+                if (shared && ActiveEntity == null && GuestPickWait > 0) GuestPickWait--;
+                if ((!FoundMe || (shared && GuestPickWait == 0)) && ActiveEntity == null && vm.Context.ObjectQueries.Avatars.Count > 0)
                 {
                     var fallbackAvatar = vm.Context.ObjectQueries.Avatars.FirstOrDefault();
-                    if (isGuest)
+                    if (shared)
                     {
-                        //a guest takes a family member nobody controls, or just watches while there is none.
+                        //players take a family member nobody controls, or just watch while there is none (the host too:
+                        //a guest's Sim can go on a trip alone).
                         //It keeps looking: one may turn up later, or after moving to another lot.
                         fallbackAvatar = vm.Context.ObjectQueries.Avatars.FirstOrDefault(x =>
                             coopGame.IsPlayable(x) && coopGame.CanControl(x) && !((VMAvatar)x).IsPet);
@@ -903,7 +919,6 @@ namespace Simitone.Client.UI.Panels
                         // Send change control command to properly select this sim
                         // This sets PersistID, registers in ObjectQueries, sets Global 3, and centers camera
                         vm.SendCommand(new VMNetChangeControlCmd() { TargetID = fallbackAvatar.ObjectID });
-                        WaitForArrival(fallbackAvatar);
                         FoundMe = true;
                     }
                 }
@@ -918,11 +933,7 @@ namespace Simitone.Client.UI.Panels
                 Queue.QueueOwner = ActiveEntity;
             }
 
-            if (CenterOnArrival && ActiveEntity != null && IsOnLot(ActiveEntity))
-            {
-                World.CenterTo(ActiveEntity.WorldUI);
-                CenterOnArrival = false;
-            }
+            if (Arriving) FollowArrival();
 
             if (GotoObject == null) GotoObject = vm.Context.CreateObjectInstance(GOTO_GUID, LotTilePos.OUT_OF_WORLD, Direction.NORTH, true).Objects[0];
 
@@ -1023,7 +1034,7 @@ namespace Simitone.Client.UI.Panels
                     }
                 }
 
-                if (scrolled) CenterOnArrival = false; //the player is looking around: leave the camera to them
+                if (scrolled) Arriving = false; //the player is looking around: leave the camera to them
 
                 if (state.MouseState.RightButton != ButtonState.Pressed)
                 {
