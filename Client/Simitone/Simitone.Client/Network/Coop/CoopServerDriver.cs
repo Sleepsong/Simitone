@@ -3,6 +3,7 @@ using FSO.SimAntics.Engine.TSOTransaction;
 using FSO.SimAntics.NetPlay.Drivers;
 using FSO.SimAntics.NetPlay.Model;
 using FSO.SimAntics.NetPlay.Model.Commands;
+using FSO.SimAntics.Primitives;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -43,6 +44,7 @@ namespace Simitone.Client.Network.Coop
         private readonly ConditionalWeakTable<byte[], short[]> SpeedsByPacket = new ConditionalWeakTable<byte[], short[]>();
         //Sims claimed by a command that has not run yet, so two players cannot take the same Sim in one tick
         private readonly Dictionary<short, uint> PendingClaims = new Dictionary<short, uint>();
+        private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
 
         public CoopServerDriver(IVMTSOGlobalLink globalLink) : base(globalLink)
         {
@@ -73,6 +75,8 @@ namespace Simitone.Client.Network.Coop
             //end of that same tick. It is written out in the background with this part last, well after we return.
             FixSimulationInfo(vm);
             PendingClaims.Clear(); //everything queued before this tick has now run
+            DialogAnswerPending = false;
+            if (vm.GlobalBlockingDialog?.Dead == true) RelinkDialog(vm); //the lot was reloaded while a question was open
 
             var history = SyncHistoryField?.GetValue(this);
             if (history != null && !ReferenceEquals(history, LastSyncHistory))
@@ -98,6 +102,16 @@ namespace Simitone.Client.Network.Coop
         {
             var simi = vm.TS1State?.SimulationInfo;
             if (simi != null && simi.Version > 0x3E) simi.Version = 0x3E;
+        }
+
+        /// <summary>
+        /// Loading a lot state replaces every object, but not the VM's note of which one the game is stopped for,
+        /// waiting for a question to be answered. Without it the answer never reaches the object that asked.
+        /// </summary>
+        public static void RelinkDialog(VM vm)
+        {
+            var asking = vm.Entities.FirstOrDefault(x => x.Thread?.BlockingState is VMDialogResult result && !result.Responded);
+            if (asking != null) vm.GlobalBlockingDialog = asking;
         }
 
         private static bool HostHasObject(uint guid)
@@ -128,7 +142,9 @@ namespace Simitone.Client.Network.Coop
         {
             try
             {
-                SyncWorld = CoopWorld.Capture().Pack();
+                var world = CoopWorld.Capture();
+                world.ResumeSpeed = (short)vm.LastSpeedMultiplier;
+                SyncWorld = world.Pack();
             }
             catch (System.Exception e)
             {
@@ -163,6 +179,14 @@ namespace Simitone.Client.Network.Coop
                 //something from the guest's own downloads. Guests are sent the host's objects, not the other way
                 //round, so it would appear on the guest's lot and nowhere else.
                 return;
+            }
+
+            if (cmd is VMNetDialogResponseCmd && VM != null)
+            {
+                //only the first answer to a question counts. Another would find nothing to answer, and leave the
+                //game paused: the speed to go back to has been used up.
+                if (DialogAnswerPending || (VM.GlobalBlockingDialog == null && VM.LastSpeedMultiplier == 0)) return;
+                DialogAnswerPending = true;
             }
 
             if (cmd is VMNetChangeControlCmd control)

@@ -26,6 +26,8 @@ namespace Simitone.Client.Network.Coop
         public ushort GameStateFamily = NoFamily; //TS1GameState.ActiveFamily
         public uint DowntownSimGUID;
         public short LotTransitInfo;
+        /// <summary>The speed the lot goes back to once the question the game is stopped for is answered (0 if there is none).</summary>
+        public short ResumeSpeed;
         /// <summary>The active members (FAMI.RuntimeSubset) of each family that has any. Not part of the neighbourhood file.</summary>
         public Dictionary<ushort, uint[]> ActiveMembers = new Dictionary<ushort, uint[]>();
 
@@ -69,6 +71,7 @@ namespace Simitone.Client.Network.Coop
                     writer.Write(GameStateFamily);
                     writer.Write(DowntownSimGUID);
                     writer.Write(LotTransitInfo);
+                    writer.Write(ResumeSpeed);
                     writer.Write(ActiveMembers.Count);
                     foreach (var family in ActiveMembers)
                     {
@@ -110,6 +113,7 @@ namespace Simitone.Client.Network.Coop
                 world.GameStateFamily = reader.ReadUInt16();
                 world.DowntownSimGUID = reader.ReadUInt32();
                 world.LotTransitInfo = reader.ReadInt16();
+                world.ResumeSpeed = reader.ReadInt16();
                 var families = reader.ReadInt32();
                 if (families < 0 || families > 1024) throw new InvalidDataException("Bad family count " + families);
                 for (int f = 0; f < families; f++)

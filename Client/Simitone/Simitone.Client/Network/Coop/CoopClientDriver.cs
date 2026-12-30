@@ -149,6 +149,10 @@ namespace Simitone.Client.Network.Coop
                         vm.TS1State.CurrentFamily = CoopWorld.ResolveFamily(family);
                     }
                     vm.Load(sync.State);
+                    //a question may be open on the host: the state has the object asking it, but not the rest
+                    vm.GlobalBlockingDialog = null;
+                    CoopServerDriver.RelinkDialog(vm);
+                    vm.LastSpeedMultiplier = CoopWorld.AppliedWorld?.ResumeSpeed ?? 0;
                     LastTick = next.Tick.TickID;
                 }
                 else InternalTick(vm, next.Tick);

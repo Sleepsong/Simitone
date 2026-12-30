@@ -109,6 +109,7 @@ namespace Simitone.Client.UI.Panels
         private UIMobileDialog BlockingDialog;
         private UINeighborhoodSelectionPanel TS1NeighSelector;
         private ulong LastDialogID;
+        private FSO.SimAntics.Model.VMDialogInfo HeldDialog; //co-op: an open question that is another player's to answer
 
         private static uint GOTO_GUID = 0x000007C4;
         public VMEntity GotoObject;
@@ -196,6 +197,16 @@ namespace Simitone.Client.UI.Panels
         void vm_OnDialog(FSO.SimAntics.Model.VMDialogInfo info)
         {
             if (info != null && ((info.DialogID == LastDialogID && info.DialogID != 0 && info.Block))) return;
+            //in co-op a question goes to one player only: whoever controls the Sim it is about
+            if (info != null && info.Block && info.Title != "SimAntics Exception!")
+            {
+                HeldDialog = null;
+                if ((Parent as TS1GameScreen)?.AnswersDialogFor(info.Caller) == false)
+                {
+                    HeldDialog = info; //it may become ours yet: see UpdateHeldDialog
+                    return;
+                }
+            }
             if (info != null && TestMode.HandleDialog(vm, info)) return;
             //return if same dialog as before, or not ours
             if ((info == null || info.Block) && BlockingDialog != null)
@@ -208,10 +219,6 @@ namespace Simitone.Client.UI.Panels
             if (info == null) return; //return if we're just clearing a dialog.
 
             if (!ShowSimanticsExceptions && info.Title == "SimAntics Exception!")
-                return;
-
-            //in co-op a question goes to one player only: whoever controls the Sim it is about
-            if (info.Block && info.Title != "SimAntics Exception!" && (Parent as TS1GameScreen)?.AnswersDialogFor(info.Caller) == false)
                 return;
 
             var options = new UIAlertOptions
@@ -727,11 +734,32 @@ namespace Simitone.Client.UI.Panels
         }
 
         private WorldZoom LastZoom;
+        /// <summary>
+        /// The game stands still until an open question is answered. If the player it was put to has left, or let go of
+        /// the Sim it is about, it falls to someone else: ask here if that is us.
+        /// </summary>
+        private void UpdateHeldDialog()
+        {
+            if (HeldDialog == null) return;
+            var asking = vm.GlobalBlockingDialog;
+            if (asking == null || asking.ObjectID != HeldDialog.Caller?.ObjectID)
+            {
+                HeldDialog = null; //answered
+                return;
+            }
+            if ((Parent as TS1GameScreen)?.AnswersDialogFor(asking) != true) return;
+            var info = HeldDialog;
+            HeldDialog = null;
+            info.Caller = asking; //a new object, if the lot was reloaded since
+            vm_OnDialog(info);
+        }
+
         public override void Update(UpdateState state)
         {
             base.Update(state);
 
             if (!vm.Ready || vm.Context.Architecture == null) return;
+            UpdateHeldDialog();
 
             //handling smooth scaled zoom
             var camType = World.State.Cameras.ActiveType;
