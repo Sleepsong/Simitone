@@ -4,6 +4,7 @@ using FSO.Client.UI.Framework;
 using FSO.Common.Rendering.Framework.Model;
 using Microsoft.Xna.Framework;
 using Simitone.Client.Network.Coop;
+using Simitone.Client.UI.Screens;
 using System.Collections.Generic;
 using System.Diagnostics;
 
@@ -48,7 +49,9 @@ namespace Simitone.Client.UI.Panels
         public override void Update(UpdateState state)
         {
             base.Update(state);
-            Position = new Vector2(Screen.ScreenWidth - LabelWidth - 12, 6);
+            //the neighbourhood has its buttons in this corner
+            var right = ((Screen as TS1GameScreen)?.InLot ?? true) ? 12 : 124;
+            Position = new Vector2(Screen.ScreenWidth - LabelWidth - right, 6);
             var time = Timer.Elapsed.TotalSeconds;
             if (time < Interval && Label.Caption != "") return;
             if (time >= Interval)
