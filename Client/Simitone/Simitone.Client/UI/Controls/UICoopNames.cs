@@ -13,7 +13,7 @@ namespace Simitone.Client.UI.Controls
 {
     /// <summary>
     /// On a lot, writes the name of each other co-op player over the Sim they are playing, in the colour of
-    /// their pointer. Takes no input.
+    /// their pointer. Takes no input. Off unless turned on in Options.
     /// </summary>
     public class UICoopNames : UIContainer
     {

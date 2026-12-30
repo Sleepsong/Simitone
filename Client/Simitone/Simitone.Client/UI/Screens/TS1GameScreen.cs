@@ -550,7 +550,7 @@ namespace Simitone.Client.UI.Screens
         /// <summary>Shows the names of the other players over their Sims, just above the lot and under everything else.</summary>
         private void UpdateCoopNames()
         {
-            var wanted = vm != null && LotControl?.Parent == this && (IsCoopGuest || HasCoopGuests);
+            var wanted = GlobalSettings.Default.CoopNamesOverSims && vm != null && LotControl?.Parent == this && (IsCoopGuest || HasCoopGuests);
             if (CoopNames != null && (!wanted || CoopNames.Parent != this))
             {
                 if (CoopNames.Parent == this) Remove(CoopNames);

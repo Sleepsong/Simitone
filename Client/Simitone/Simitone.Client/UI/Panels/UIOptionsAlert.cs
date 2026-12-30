@@ -22,7 +22,7 @@ namespace Simitone.Client.UI.Panels
     /// <summary>
     /// Options dialog with two tabs:
     ///  - Graphics: lighting, AA, 3D mode, display mode, window size, refresh rate.
-    ///  - Sound &amp; Controls: music/sound effect/voice/ambience volume, edge scrolling.
+    ///  - Sound &amp; Controls: music/sound effect/voice/ambience volume, edge scrolling, names over co-op players' Sims.
     /// Changes apply immediately where the engine allows it and are saved to config.ini.
     /// Opened from Options > Settings on a lot, and from the "..." button on the neighbourhood.
     /// </summary>
@@ -157,6 +157,11 @@ namespace Simitone.Client.UI.Panels
                 () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
                 () => settings.EdgeScroll ? 1 : 0,
                 (v) => settings.EdgeScroll = v == 1);
+
+            AddRow(1, "Co-op Names Over Sims",
+                () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
+                () => settings.CoopNamesOverSims ? 1 : 0,
+                (v) => settings.CoopNamesOverSims = v == 1);
 
             NoteLabel = new UILabel();
             NoteLabel.Alignment = TextAlignment.Center | TextAlignment.Middle;
