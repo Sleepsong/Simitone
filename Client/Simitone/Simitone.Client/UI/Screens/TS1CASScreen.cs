@@ -789,7 +789,7 @@ namespace Simitone.Client.UI.Screens
                 }
                 else label = CoopManager.CasHolderName + " " + CoopDoing() + " (Esc to leave)";
 
-                if (CoopLeaveAlert == null && state.NewKeys.Contains(Microsoft.Xna.Framework.Input.Keys.Escape))
+                if (CoopLeaveAlert == null && state.NewKeys.Contains(Microsoft.Xna.Framework.Input.Keys.Escape) && !UICoopChat.HasKeys(state))
                 {
                     CoopLeaveAlert = new UIMobileAlert(new UIAlertOptions()
                     {

@@ -346,7 +346,7 @@ namespace Simitone.Client.UI.Panels
             if (Holding != null)
             {
                 if (Roommate) cur = CursorType.SimsPlace;
-                if (state.KeyboardState.IsKeyDown(Keys.Delete))
+                if (state.KeyboardState.IsKeyDown(Keys.Delete) && state.InputManager.GetFocus() == null)
                 {
                     SellBack(null);
                 }

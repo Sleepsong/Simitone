@@ -26,6 +26,7 @@ namespace Simitone.Client.Network.Coop
         ModReport = 10,   //a packed CoopModReport: how the guest's mods differ from the host's. Not sent if they do not
         TripAnswer = 11,  //byte: whether this player's Sim comes along on the trip it was asked about
         Leave = 12,       //empty: this player is leaving on purpose. A connection that ends without it was lost
+        Say = 13,         //string: a chat message from this player
 
         //host -> guest
         Welcome = 16,     //uint32 the guest's player ID in the VM, string host game version, int32 n, byte[n] a packed CoopManifest
@@ -53,6 +54,8 @@ namespace Simitone.Client.Network.Coop
 
         Ticket = 33,      //string: says who this guest is, should they have to connect again. Comes before Welcome
 
+        Chat = 34,        //uint32 player, string: what a player said. Everyone gets it from the host, the one who said it too
+
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
     }
@@ -77,7 +80,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 15;
+        public const int Version = 16;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 

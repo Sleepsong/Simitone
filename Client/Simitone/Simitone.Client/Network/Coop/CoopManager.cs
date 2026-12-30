@@ -8,6 +8,14 @@ using System.Collections.Generic;
 
 namespace Simitone.Client.Network.Coop
 {
+    public class CoopChatLine
+    {
+        public string Name;
+        public Microsoft.Xna.Framework.Color Colour;
+        public string Text;
+        public DateTime Time;
+    }
+
     /// <summary>
     /// The co-op session of this game, if it has one. It belongs to no screen: the game swaps whole screens when
     /// moving between the neighbourhood, a lot and Create-a-Family, and the session has to outlive them all.
@@ -143,6 +151,7 @@ namespace Simitone.Client.Network.Coop
             Guest?.Update(); //can end the session
             News.RemoveAll(x => x.Until < DateTime.UtcNow);
             UpdateAwaited();
+            UpdateChat();
             if (AfterSession != null && Game != null)
             {
                 //not before: from Create-a-Family the screen is about to change, and would take a dialog with it
@@ -182,6 +191,87 @@ namespace Simitone.Client.Network.Coop
             if (bytes < 1024 * 1024) return Math.Max(1, bytes / 1024) + " KB";
             return (bytes / (1024.0 * 1024.0)).ToString("0.0") + " MB";
         }
+
+        #region Chat
+
+        public const int MaxChatLength = 160;
+        private const int MaxChatLines = 50;
+        private const int ChatBurst = 8; //messages a guest can send in ChatBurstTime seconds. The rest are dropped
+        private const double ChatBurstTime = 6;
+
+        /// <summary>What was said in this session, the oldest first.</summary>
+        public static readonly List<CoopChatLine> Chat = new List<CoopChatLine>();
+        /// <summary>How many things were said since the game was started.</summary>
+        public static int ChatCount { get; private set; }
+        private static readonly Dictionary<uint, Queue<DateTime>> ChatTimes = new Dictionary<uint, Queue<DateTime>>();
+        private static bool ChatHintShown;
+
+        /// <summary>Whether there is anyone to talk to.</summary>
+        public static bool CanChat { get { return HasGuests || (Guest != null && Guest.PlayerID != 0); } }
+
+        /// <summary>This player says something.</summary>
+        public static void SendChat(string text)
+        {
+            text = CleanText(text, MaxChatLength);
+            if (text == "") return;
+            if (Guest != null) Guest.Say(PackText(text));
+            else if (Host != null) Spread(CoopProtocol.HostPlayerID, text);
+        }
+
+        private static void GuestSays(uint guestID, string text)
+        {
+            text = CleanText(text, MaxChatLength);
+            if (text == "") return;
+            if (!ChatTimes.TryGetValue(guestID, out var times)) ChatTimes[guestID] = times = new Queue<DateTime>();
+            while (times.Count > 0 && times.Peek() < DateTime.UtcNow.AddSeconds(-ChatBurstTime)) times.Dequeue();
+            if (times.Count >= ChatBurst)
+            {
+                Tell(guestID, "Not so fast: that message was not sent");
+                return;
+            }
+            times.Enqueue(DateTime.UtcNow);
+            Spread(guestID, text);
+        }
+
+        /// <summary>On the host: shows what a player said to everyone.</summary>
+        private static void Spread(uint player, string text)
+        {
+            ShowChat(player, text);
+            using (var stream = new System.IO.MemoryStream())
+            {
+                using (var writer = new System.IO.BinaryWriter(stream))
+                {
+                    writer.Write(player);
+                    writer.Write(text);
+                }
+                Host?.SendToGuests(CoopFrameKind.Chat, stream.ToArray());
+            }
+        }
+
+        public static void ShowChat(uint player, string text)
+        {
+            Chat.Add(new CoopChatLine
+            {
+                Name = PlayerName(player), //as it is now: they can be gone by the time this is read again
+                Colour = UI.Controls.UICoopPointers.ColourFor(player),
+                Text = CleanText(text, MaxChatLength),
+                Time = DateTime.UtcNow
+            });
+            if (Chat.Count > MaxChatLines) Chat.RemoveAt(0);
+            ChatCount++;
+        }
+
+        private static void UpdateChat()
+        {
+            if (CanChat && !ChatHintShown)
+            {
+                ChatHintShown = true;
+                Say("Press T to chat");
+            }
+            UI.Controls.UICoopChat.Attend(GameFacade.Screens?.CurrentUIScreen);
+        }
+
+        #endregion
 
         #region Speed
 
@@ -314,6 +404,7 @@ namespace Simitone.Client.Network.Coop
             session.Content = CoopContentScanner.BuildLocalAsync();
             session.ReadHouse = CoopWorld.ReadHouse;
             session.HostName = MyName;
+            Chat.Clear();
             session.Greeting = Greet;
             session.OnModsDiffer += HostModsDiffer;
             session.OnModsDropped += HostModsDropped;
@@ -338,6 +429,7 @@ namespace Simitone.Client.Network.Coop
             };
             session.OnPointer += HostPointer;
             session.OnTripAnswer += CoopTrip.Answer;
+            session.OnSay += GuestSays;
             session.OnCasEdit += HostCasEdit;
             session.OnCasRelease += (guestID) =>
             {
@@ -788,6 +880,7 @@ namespace Simitone.Client.Network.Coop
             var guest = new CoopClient();
             if (LastAddress == address) guest.Ticket = LastTicket;
             else LastMods = null;
+            if (!again) Chat.Clear();
             //the host's files are compared with ours, and the ones we lack are fetched into the cache if both players agree
             guest.LocalContent = CoopContentScanner.BuildLocalAsync();
             guest.CacheDir = CoopContentScanner.ObjectCacheDir;

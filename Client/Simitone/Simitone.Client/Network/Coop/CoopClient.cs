@@ -148,6 +148,12 @@ namespace Simitone.Client.Network.Coop
             Connection?.Send(CoopFrameKind.CasEdit, family);
         }
 
+        /// <summary>Says something in the chat. It is shown once the host has passed it back.</summary>
+        public void Say(byte[] text)
+        {
+            Connection?.Send(CoopFrameKind.Say, text);
+        }
+
         /// <summary>Tells the others where this player's mouse is on the neighbourhood picture, or that it is not on it.</summary>
         public void SendPointer(float x, float y, bool shown)
         {
@@ -399,6 +405,14 @@ namespace Simitone.Client.Network.Coop
                         try
                         {
                             using (var reader = new BinaryReader(new MemoryStream(frame.Data))) CoopManager.Say(reader.ReadString());
+                        }
+                        catch (Exception) { }
+                        break;
+                    case CoopFrameKind.Chat:
+                        if (PlayerID == 0) break;
+                        try
+                        {
+                            using (var reader = new BinaryReader(new MemoryStream(frame.Data))) CoopManager.ShowChat(reader.ReadUInt32(), reader.ReadString());
                         }
                         catch (Exception) { }
                         break;

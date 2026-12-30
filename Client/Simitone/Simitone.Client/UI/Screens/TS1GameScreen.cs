@@ -768,7 +768,7 @@ namespace Simitone.Client.UI.Screens
             UpdateGuestCoopButton();
             //a guest that is not on a lot yet (watching the host's neighbourhood, or waiting) has no buttons of
             //its own, so Escape offers the way out
-            if (IsCoopGuest && (vm == null || !GuestLotShown) && CoopLeaveAlert == null && state.NewKeys.Contains(Keys.Escape))
+            if (IsCoopGuest && (vm == null || !GuestLotShown) && CoopLeaveAlert == null && state.NewKeys.Contains(Keys.Escape) && !UICoopChat.HasKeys(state))
             {
                 CoopLeaveAlert = new UIMobileAlert(new UIAlertOptions()
                 {

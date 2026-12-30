@@ -83,6 +83,8 @@ namespace Simitone.Client.Network.Coop
         public event Action<uint> OnCasRelease;
         /// <summary>A guest (by player ID) answered whether their Sim comes along on a trip.</summary>
         public event Action<uint, bool> OnTripAnswer;
+        /// <summary>A guest (by player ID) said something in the chat.</summary>
+        public event Action<uint, string> OnSay;
         /// <summary>A guest (by player ID) moved its mouse over the neighbourhood: where to, and whether it is on it at all.</summary>
         public event Action<uint, float, float, bool> OnPointer;
 
@@ -280,6 +282,16 @@ namespace Simitone.Client.Network.Coop
                     case CoopFrameKind.SpeedRequest:
                         if (guest != null && frame.Data.Length == 1 && frame.Data[0] <= 3)
                             OnSpeedRequest?.Invoke(guest.PersistID, frame.Data[0]);
+                        break;
+                    case CoopFrameKind.Say:
+                        if (guest == null) break;
+                        string said;
+                        try
+                        {
+                            using (var reader = new BinaryReader(new MemoryStream(frame.Data))) said = reader.ReadString();
+                        }
+                        catch (Exception) { break; }
+                        OnSay?.Invoke(guest.PersistID, said);
                         break;
                     case CoopFrameKind.Leave:
                         if (state != null) Remove(conn, state, CoopGuestChange.Left);
