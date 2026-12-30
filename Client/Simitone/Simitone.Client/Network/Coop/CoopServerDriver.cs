@@ -332,7 +332,7 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>
-        /// Whether Sims had free will on the host in each tick of this packet, or null if it is not a tick packet.
+        /// The host's settings in each tick of this packet, or null if it is not a tick packet.
         /// </summary>
         public CoopRules[] GetRules(byte[] packet)
         {

@@ -20,7 +20,6 @@ namespace Simitone.Client.Network.Coop
         /// <summary>Puts this in place of the engine's own expressions. To be called once those are set up.</summary>
         public static void Install()
         {
-            CoopReactions.Install();
             VMContext.AddPrimitive(new VMPrimitiveRegistration(new CoopSelectedSim())
             {
                 Opcode = 2,

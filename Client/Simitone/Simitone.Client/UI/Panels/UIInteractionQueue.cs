@@ -15,6 +15,7 @@ using FSO.SimAntics;
 using FSO.HIT;
 using FSO.SimAntics.NetPlay.Model.Commands;
 using FSO.Common;
+using Simitone.Client.Network.Coop;
 using Simitone.Client.UI.Controls;
 using FSO.Client;
 using Simitone.Client.UI.Model;
@@ -97,9 +98,10 @@ namespace Simitone.Client.UI.Panels
                             itemui.UpdateInteractionIcon();
                         }
 
-                        if (itemui.InteractionResult != elem.InteractionResult)
+                        var faces = CoopReactions.Faces(QueueOwner, elem);
+                        if (itemui.InteractionResult != faces)
                         {
-                            itemui.InteractionResult = elem.InteractionResult;
+                            itemui.InteractionResult = faces;
                             itemui.UpdateInteractionResult();
                         }
                         break;

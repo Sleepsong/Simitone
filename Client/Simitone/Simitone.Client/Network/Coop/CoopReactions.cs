@@ -4,10 +4,8 @@ using FSO.SimAntics.Engine;
 using FSO.SimAntics.Engine.Primitives;
 using FSO.SimAntics.Engine.Scopes;
 using FSO.SimAntics.Model;
-using FSO.SimAntics.NetPlay.Model;
 using FSO.SimAntics.Primitives;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 namespace Simitone.Client.Network.Coop
@@ -18,16 +16,18 @@ namespace Simitone.Client.Network.Coop
     /// The game's own social interactions have a switch for this, left over from when it was made: before a Sim makes up
     /// their mind they run "enable social outcome choice?", and if that says yes, a "Choose Outcome" dialog (Good, Bad,
     /// Accept, Decline and so on) decides instead. Here that switch waits until the other player has chosen, and then the
-    /// dialog is answered with it without being shown. If they leave it to their Sim or take too long, the switch says no
-    /// and everything goes as usual.
+    /// dialog is answered with it without being shown. If they take too long, the switch says no and the Sim decides.
+    ///
+    /// Players choose as in FreeSO: a happy and a sad face under the interaction in their Sim's queue. The engine has the
+    /// answer to that in the queued action, and a command to give it.
     ///
     /// This runs in the simulation, so it only goes by what is the same for everyone in the session. What there is to
     /// remember is kept in the arguments of the script's stack frame, so it is part of the lot state sent to guests.
     /// </summary>
     public static class CoopReactions
     {
-        /// <summary>The answer that leaves it to the Sim.</summary>
-        public const byte LetThemDecide = 3;
+        //in VMQueuedAction.InteractionResult
+        private const sbyte NotAsked = -1, Asked = 0, Declined = 1, Accepted = 2, TooLate = 3;
 
         /// <summary>Whether players choose in this tick. Set for every tick by the host.</summary>
         public static bool Active;
@@ -37,37 +37,23 @@ namespace Simitone.Client.Network.Coop
         private const short OutcomeChoice = 2;
         private const short Outcome = 9;         //in the attributes of a social interaction object
         private const short OtherSim = 0;        //likewise
+        private const short PersonA = 6;         //likewise, the one who started it
         private const ushort DialogOpcode = 36;
         private const ushort ExpressionOpcode = 2;
 
         //what the arguments of the waiting stack frame are used for
         private const short Mark = 0x5243;
-        private const int MarkArg = 0, TimeArg = 1, TicksArg = 2, AnswerArg = 3;
+        private const int ArgCount = 3, MarkArg = 0, TimeArg = 1, TicksArg = 2;
 
         private const int TimePerTick = 25;              //at normal speed. Less when the game runs faster
         private const int MaxTime = 10 * 30 * TimePerTick; //10 seconds
         private const int MaxTicks = 90 * 30;            //but no more than an hour and a half for the Sims
 
-        public class Choice
-        {
-            public byte Answer;
-            public string Text;
-            public int Order;
-        }
-
         public class Waiting
         {
             public VMAvatar From;
             public VMAvatar To;
-            public string Action;
-            public List<Choice> Choices;
-            public float TimeLeft; //from 1 to 0
-        }
-
-        public static void Install()
-        {
-            VMNetCommand.CmdMap[CoopReactionCmd.Type] = typeof(CoopReactionCmd);
-            VMNetCommand.ReverseMap[typeof(CoopReactionCmd)] = CoopReactionCmd.Type;
+            public VMQueuedAction Action; //in the queue of the Sim it is done to
         }
 
         /// <summary>
@@ -78,7 +64,7 @@ namespace Simitone.Client.Network.Coop
             result = VMPrimitiveExitCode.GOTO_FALSE;
             if (operand.Operator != VMExpressionOperator.IsFlagSet || operand.LhsOwner != VMVariableScope.Global || operand.LhsData != DebugFlags
                 || operand.RhsOwner != VMVariableScope.Literal || operand.RhsData != OutcomeChoice) return false;
-            if (!context.ActionTree || context.Routine.ID != Switch || context.Args == null || context.Args.Length < 4) return false;
+            if (!context.ActionTree || context.Routine.ID != Switch || context.Args == null || context.Args.Length < ArgCount) return false;
 
             var args = context.Args;
             var social = Social(context.Thread, context);
@@ -86,35 +72,38 @@ namespace Simitone.Client.Network.Coop
             {
                 if (!Active || social == null) return false;
                 args[MarkArg] = Mark;
-                args[TimeArg] = args[TicksArg] = args[AnswerArg] = 0;
+                args[TimeArg] = args[TicksArg] = 0;
+                social.Action.InteractionResult = Asked;
                 result = VMPrimitiveExitCode.CONTINUE_NEXT_TICK;
                 return true;
             }
 
-            var answer = args[AnswerArg] - 1;
-            if (answer >= 0 && answer < LetThemDecide && social != null)
+            var chosen = social?.Action.InteractionResult ?? NotAsked;
+            if (chosen == Accepted || chosen == Declined)
             {
                 args[MarkArg] = 0;
+                var answer = Answer(social, chosen == Accepted);
                 if (social.Decided != -1 && answer != 0)
                 {
                     //go on as if the Sim had decided this
-                    context.StackObject.SetAttribute(Outcome, social.Accepted);
+                    context.StackObject.SetAttribute(Outcome, social.DecidedYes);
                     social.Frame.InstructionPointer = (byte)social.Decided;
                     result = VMPrimitiveExitCode.GOTO_TRUE;
                     return true;
                 }
                 //the dialog comes right after this, and finds that it has been answered
-                context.Thread.BlockingState = new VMDialogResult { Type = social.Dialog.Type, HasDisplayed = true, Responded = true, ResponseCode = (byte)answer };
+                context.Thread.BlockingState = new VMDialogResult { Type = social.Dialog.Type, HasDisplayed = true, Responded = true, ResponseCode = answer };
                 result = VMPrimitiveExitCode.GOTO_TRUE;
                 return true;
             }
 
             args[TimeArg] += (short)System.Math.Max(1, TimePerTick / System.Math.Max(1, context.VM.SpeedMultiplier));
             args[TicksArg]++;
-            if (answer >= 0 || !Active || social == null || context.Caller.GetFlag(VMEntityFlags.InteractionCanceled)
+            if (!Active || social == null || context.Caller.GetFlag(VMEntityFlags.InteractionCanceled)
                 || args[TimeArg] >= MaxTime || args[TicksArg] >= MaxTicks)
             {
                 args[MarkArg] = 0;
+                if (social != null) social.Action.InteractionResult = TooLate;
                 return true; //the Sim decides
             }
             result = VMPrimitiveExitCode.CONTINUE_NEXT_TICK;
@@ -125,11 +114,12 @@ namespace Simitone.Client.Network.Coop
         {
             public VMAvatar From;
             public VMAvatar To;
+            public VMQueuedAction Action;
             public VMStackFrame Frame;
             public VMDialogOperand Dialog;
             public bool Third; //whether the third answer does something else than the second
             public int Decided = -1; //where the script stores what the Sim decided, if it goes on to look at that
-            public short Accepted; //and what it looks for
+            public short DecidedYes; //and what it looks for
         }
 
         /// <summary>
@@ -153,10 +143,12 @@ namespace Simitone.Client.Network.Coop
 
             var to = thread.Context.VM.GetObjectById(frame.StackObject?.GetAttribute(OtherSim) ?? 0) as VMAvatar;
             if (to == null || to == from || to.Dead || !IsPlayed(to)) return null;
+            var action = to.Thread?.Queue.LastOrDefault(x => x.Callee == frame.StackObject);
+            if (action == null) return null;
             //no and cancel go on in the same place, and only some look at which of them it was
             var third = operand.Type == VMDialogType.YesNoCancel && Instruction(parent, dialog.FalsePointer) is VMInstruction no && no.Opcode == ExpressionOpcode
                 && no.Operand is VMExpressionOperand which && which.LhsOwner == VMVariableScope.Temps;
-            var info = new SocialInfo { From = from, To = to, Frame = parent, Dialog = operand, Third = third };
+            var info = new SocialInfo { From = from, To = to, Action = action, Frame = parent, Dialog = operand, Third = third };
 
             //a kiss that went well can lead to a baby, but only when the Sim decided: the dialog comes out past that. These
             //scripts call the decision, store it as the outcome, and see if that is the one that means yes.
@@ -169,7 +161,7 @@ namespace Simitone.Client.Network.Coop
                 && set.RhsOwner == VMVariableScope.Literal && set.RhsData != looks.RhsData)
             {
                 info.Decided = decision.TruePointer;
-                info.Accepted = looks.RhsData;
+                info.DecidedYes = looks.RhsData;
                 info.Third = false; //what the Sim could not have decided
             }
             return info;
@@ -188,111 +180,55 @@ namespace Simitone.Client.Network.Coop
 
         private static VMStackFrame WaitingFrame(VMEntity sim)
         {
-            return sim?.Thread?.Stack.LastOrDefault(x => x.Routine?.ID == Switch && x.Args != null && x.Args.Length >= 4 && x.Args[MarkArg] == Mark);
+            return sim?.Thread?.Stack.LastOrDefault(x => x.Routine?.ID == Switch && x.Args != null && x.Args.Length >= ArgCount && x.Args[MarkArg] == Mark);
         }
 
-        /// <summary>
-        /// What this player is asked to choose now, or with asked false, what their own Sim waits for. Null if nothing.
-        /// </summary>
-        public static Waiting Find(VM vm, uint player, bool asked)
+        /// <summary>What the Sim of this player is waiting to hear from another one. Null if nothing.</summary>
+        public static Waiting Find(VM vm, uint player)
         {
             if (!Active || vm == null || player == 0) return null;
             foreach (var sim in vm.Context.ObjectQueries.Avatars)
             {
-                if (!asked && sim.PersistID != player) continue;
-                var frame = WaitingFrame(sim);
-                if (frame == null || frame.Args[AnswerArg] != 0) continue;
-                var social = Social(sim.Thread, frame);
-                if (social == null || (asked && social.To.PersistID != player)) continue;
-                return new Waiting
-                {
-                    From = social.From,
-                    To = social.To,
-                    Action = sim.Thread.ActiveAction.Name,
-                    Choices = Choices(social),
-                    TimeLeft = 1 - System.Math.Max(frame.Args[TimeArg] / (float)MaxTime, frame.Args[TicksArg] / (float)MaxTicks)
-                };
+                var frame = (sim.PersistID == player) ? WaitingFrame(sim) : null;
+                var social = (frame == null) ? null : Social(sim.Thread, frame);
+                if (social != null) return new Waiting { From = social.From, To = social.To, Action = social.Action };
             }
             return null;
         }
 
-        private static List<Choice> Choices(SocialInfo social)
+        /// <summary>
+        /// Which faces to show under an action in a Sim's queue: 0 for both, to choose from, 1 if this was declined, 2 if
+        /// accepted, 3 if it is too late to choose, and -1 for none. The engine marks more actions as asking than do.
+        /// </summary>
+        public static sbyte Faces(VMEntity sim, VMQueuedAction action)
+        {
+            if (!Active || action.InteractionResult != Asked) return Active ? action.InteractionResult : NotAsked;
+            var from = sim.Thread.Context.VM.GetObjectById((action.Callee as VMGameObject)?.GetAttribute(PersonA) ?? 0);
+            var frame = WaitingFrame(from);
+            return (frame != null && Social(from.Thread, frame)?.Action == action) ? Asked : NotAsked;
+        }
+
+        /// <summary>Which button of the game's dialog is the best (or worst) way to take it.</summary>
+        private static byte Answer(SocialInfo social, bool best)
         {
             var strings = social.Frame.ScopeResource.Get<STR>(301);
             var ids = new List<byte> { social.Dialog.YesStringID, social.Dialog.NoStringID };
-            if (social.Dialog.Type == VMDialogType.YesNoCancel) ids.Add(social.Dialog.CancelStringID);
-            var choices = ids.Select((id, i) => NewChoice((byte)i, (id == 0) ? null : strings?.GetString(id - 1))).ToList();
-            if (choices.Count == 3 && !social.Third)
-            {
-                //one choice, by the name that says most
-                if (choices[2].Order != 1 && choices[1].Order == 1)
-                {
-                    choices[1].Text = choices[2].Text;
-                    choices[1].Order = choices[2].Order;
-                }
-                choices.RemoveAt(2);
-            }
-            choices = choices.OrderBy(x => x.Order).ToList();
-            if (choices.Count == 2 && choices[0].Order == 1) choices[0].Text = "Accept"; //nothing better to choose
-            return choices;
+            if (social.Third) ids.Add(social.Dialog.CancelStringID);
+            var ranks = ids.Select(id => (id == 0) ? 1 : Rank(strings?.GetString(id - 1))).ToList();
+            //without words to go by, the first is yes and the last is no
+            return (byte)(best ? ranks.IndexOf(ranks.Min()) : ranks.LastIndexOf(ranks.Max()));
         }
 
-        private static Choice NewChoice(byte answer, string text)
+        private static int Rank(string text)
         {
-            var choice = new Choice { Answer = answer, Text = text, Order = 2 };
-            //the game's words were not meant for players
             switch (text)
             {
-                case "Accept": choice.Order = 0; break;
-                case "Good": choice.Order = 0; choice.Text = "Take it well"; break;
-                case "Middle": choice.Order = 1; choice.Text = "So-so"; break;
-                case "Bad": choice.Order = 3; choice.Text = "Take it badly"; break;
-                case "Decline": choice.Order = 3; break;
-                case null:
-                case "": choice.Text = new[] { "Yes", "No", "Neither" }[answer]; break;
+                case "Accept":
+                case "Good": return 0;
+                case "Decline":
+                case "Bad": return 2;
+                default: return 1;
             }
-            return choice;
-        }
-
-        /// <summary>The player of one Sim has chosen how they take what the other one does.</summary>
-        public static bool Answer(VM vm, VMAvatar to, short fromID, byte answer)
-        {
-            if (to == null || answer > LetThemDecide) return false;
-            var from = vm.GetObjectById(fromID);
-            var frame = WaitingFrame(from);
-            if (frame == null || frame.Args[AnswerArg] != 0) return false;
-            var social = Social(from.Thread, frame);
-            if (social == null || social.To != to || (answer == 2 && !social.Third)) return false;
-            frame.Args[AnswerArg] = (short)(answer + 1);
-            return true;
-        }
-    }
-
-    /// <summary>A player's choice, see <see cref="CoopReactions"/>. The actor is their Sim.</summary>
-    public class CoopReactionCmd : VMNetCommandBodyAbstract
-    {
-        public const VMCommandType Type = (VMCommandType)200; //well past the engine's own
-
-        public short From;
-        public byte Answer;
-
-        public override bool Execute(VM vm, VMAvatar caller)
-        {
-            return CoopReactions.Answer(vm, caller, From, Answer);
-        }
-
-        public override void SerializeInto(BinaryWriter writer)
-        {
-            base.SerializeInto(writer);
-            writer.Write(From);
-            writer.Write(Answer);
-        }
-
-        public override void Deserialize(BinaryReader reader)
-        {
-            base.Deserialize(reader);
-            From = reader.ReadInt16();
-            Answer = reader.ReadByte();
         }
     }
 }

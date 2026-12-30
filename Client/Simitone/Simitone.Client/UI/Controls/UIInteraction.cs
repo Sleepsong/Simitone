@@ -42,8 +42,8 @@ namespace Simitone.Client.UI.Controls
         public event InteractionResultDelegate OnInteractionResult;
         public UIIQTrackEntry ParentEntry;
 
-        public UIButton AcceptButton;
-        public UIButton DeclineButton;
+        public UIStencilButton AcceptButton;
+        public UIStencilButton DeclineButton;
 
         public float OverlayScale;
         public float RimScale;
@@ -109,9 +109,47 @@ namespace Simitone.Client.UI.Controls
           actionsad = 0x1B600000001,
           */
 
+        /// <summary>
+        /// Shows how our Sim can take this: 0 for a happy and a sad face to choose from, 1 if declined, 2 if accepted, 3 if
+        /// it is too late to choose, -1 for no faces.
+        /// </summary>
         public void UpdateInteractionResult(sbyte result)
         {
-            return;
+            if (result == -1)
+            {
+                if (AcceptButton != null) Remove(AcceptButton);
+                if (DeclineButton != null) Remove(DeclineButton);
+                AcceptButton = DeclineButton = null;
+                return;
+            }
+            if (AcceptButton == null)
+            {
+                HITVM.Get().PlaySoundEvent(UISounds.CallRecieve);
+                AcceptButton = AddFace("int_accept.png", "Accept", -1, true);
+                DeclineButton = AddFace("int_decline.png", "Decline", 1, false);
+            }
+            AcceptButton.Disabled = DeclineButton.Disabled = result != 0;
+            AcceptButton.Alpha = (result == 0 || result == 2) ? 1f : 0.35f;
+            DeclineButton.Alpha = (result == 0 || result == 1) ? 1f : 0.35f;
+        }
+
+        private UIStencilButton AddFace(string image, string tooltip, int side, bool accept)
+        {
+            var face = new UIStencilButton(Content.Get().CustomUI.Get(image).Get(GameFacade.GraphicsDevice));
+            face.Color = face.DisabledColor = new Color(225, 225, 225, 255);
+            face.HoverColor = Color.White;
+            face.ActiveColor = new Color(170, 170, 170, 255);
+            face.Tooltip = tooltip;
+            var scale = Active ? 1f : 0.62f;
+            var size = face.Texture.Width * scale;
+            face.ScaleX = face.ScaleY = scale;
+            face.X = side * (size / 2 + 2 * scale) - size / 2;
+            face.Y = Active ? 20 : 4;
+            face.OnButtonClick += (btn) => { if (!Dead) OnInteractionResult?.Invoke(this, accept); };
+            Add(face);
+            //they slide out from under the icon
+            GameFacade.Screens.Tween.To(face, 0.33f, new Dictionary<string, float>() { { "Y", Active ? 60f : 27f } }, TweenQuad.EaseOut);
+            return face;
         }
 
         private void MouseEvt(UIMouseEventType type, UpdateState state)
