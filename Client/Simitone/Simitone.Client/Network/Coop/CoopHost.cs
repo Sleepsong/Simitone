@@ -755,7 +755,7 @@ namespace Simitone.Client.Network.Coop
 
             var speeds = Driver?.GetSpeeds(packet);
             var budgets = Driver?.GetBudgets(packet);
-            var freeWill = Driver?.GetFreeWill(packet);
+            var rules = Driver?.GetRules(packet);
             if (speeds == null && Driver?.SyncWorld != null)
             {
                 //not a packet of ticks, so it is a lot state. The neighbourhood it belongs to goes first.
@@ -768,7 +768,7 @@ namespace Simitone.Client.Network.Coop
             {
                 BitConverter.TryWriteBytes(new Span<byte>(header, 1 + i * 2, 2), speeds[i]);
                 BitConverter.TryWriteBytes(new Span<byte>(header, 1 + count * 2 + i * 4, 4), budgets[i]);
-                header[1 + count * 6 + i] = (byte)(freeWill[i] ? 1 : 0);
+                header[1 + count * 6 + i] = (byte)rules[i];
             }
             conn.Send(CoopFrameKind.Tick, header, packet);
         }

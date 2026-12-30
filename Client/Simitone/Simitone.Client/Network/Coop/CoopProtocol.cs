@@ -33,7 +33,7 @@ namespace Simitone.Client.Network.Coop
         //host -> guest
         Welcome = 16,     //uint32 the guest's player ID in the VM, string host game version, int32 n, byte[n] a packed CoopManifest
         Reject = 17,      //string reason
-        Tick = 18,        //byte n, int16[n] game speed for each tick (n is 0 when unknown), int32[n] the family's money after each, byte[n] whether Sims have free will in each, then a serialized VMNetTickList
+        Tick = 18,        //byte n, int16[n] game speed for each tick (n is 0 when unknown), int32[n] the family's money after each, byte[n] the CoopRules in each, then a serialized VMNetTickList
         Direct = 19,      //a serialized VMNetCommand, run immediately by this guest only
         Players = 21,     //int32 n, then the player ID (uint32) and name (string) of everyone in the session, the host's first
         ContentFile = 22, //int32 index into the host's manifest, then that file's bytes
@@ -71,6 +71,14 @@ namespace Simitone.Client.Network.Coop
         Closed = 255
     }
 
+    /// <summary>The host's settings that change what Sims do, so that everyone's game has to go by them.</summary>
+    [Flags]
+    public enum CoopRules : byte
+    {
+        FreeWill = 1,  //Sims do things by themselves
+        Reactions = 2  //players choose how their Sim takes what another player's Sim does
+    }
+
     /// <summary>
     /// Which part of the game the host is in. Guests follow.
     /// </summary>
@@ -91,7 +99,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 20;
+        public const int Version = 21;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 

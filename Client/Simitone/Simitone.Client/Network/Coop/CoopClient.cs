@@ -360,16 +360,16 @@ namespace Simitone.Client.Network.Coop
                         if (frame.Data.Length < headerSize) break;
                         var speeds = new short[count];
                         var budgets = new int[count];
-                        var freeWill = new bool[count];
+                        var rules = new CoopRules[count];
                         for (int i = 0; i < count; i++)
                         {
                             speeds[i] = BitConverter.ToInt16(frame.Data, 1 + i * 2);
                             budgets[i] = BitConverter.ToInt32(frame.Data, 1 + count * 2 + i * 4);
-                            freeWill[i] = frame.Data[1 + count * 6 + i] != 0;
+                            rules[i] = (CoopRules)frame.Data[1 + count * 6 + i];
                         }
                         var ticks = new byte[frame.Data.Length - headerSize];
                         Buffer.BlockCopy(frame.Data, headerSize, ticks, 0, ticks.Length);
-                        Driver.EnqueueTicks(ticks, speeds, budgets, freeWill, PendingWorld);
+                        Driver.EnqueueTicks(ticks, speeds, budgets, rules, PendingWorld);
                         PendingWorld = null;
                         break;
                     case CoopFrameKind.Players:

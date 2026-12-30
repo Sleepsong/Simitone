@@ -1438,6 +1438,7 @@ namespace Simitone.Client.Network.Coop
             Status = null;
             SpeedLock = 0;
             FSO.SimAntics.VM.FreeWillEnabled = FSO.Client.GlobalSettings.Default.TS1FreeWill; //it was the host's
+            CoopReactions.Active = false;
             ClearHolds();
             HousesAwaited.Clear();
             Pointers.Clear();

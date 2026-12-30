@@ -64,6 +64,7 @@ namespace Simitone.Client.UI.Screens
         private readonly List<UILabel> CoopStatusLabels = new List<UILabel>(); //what a player is waiting for, and what just happened
         private string CoopStatusShown;
         private UIMobileAlert CoopLeaveAlert;
+        private UICoopReaction CoopReaction; //asks how our Sim reacts to another player's
         private UICoopNames CoopNames; //the other players' names over their Sims, on a lot
         private UICoopPointers CoopPointers; //the other players' mouse pointers, while the neighbourhood is showing
         private UIElasticButton GuestCoopButton; //a guest has none of the neighbourhood's buttons, so it gets the co-op one by itself
@@ -493,6 +494,8 @@ namespace Simitone.Client.UI.Screens
                 var others = (IsCoopGuest ? CoopGuest.Players : new HashSet<uint>(CoopManager.Host?.GuestIDs() ?? new List<uint>())).Where(x => x != vm.MyUID).ToList();
                 status = "Waiting for " + ((others.Count == 1) ? MidSentence(CoopManager.PlayerName(others[0])) : "the others") + " to vote...";
             }
+            var reaction = (status == null && vm != null) ? CoopReactions.Find(vm, vm.MyUID, false) : null;
+            if (reaction != null) status = "Waiting for " + MidSentence(CoopManager.PlayerName(reaction.To.PersistID)) + " to choose how " + reaction.To.Name + " reacts...";
             var news = CoopManager.RecentNews;
             return (status == null) ? news : (news == null) ? status : status + "\n" + news;
         }
@@ -569,6 +572,24 @@ namespace Simitone.Client.UI.Screens
             if (Counters.Parent == this) Remove(Counters);
             if (wanted) Add(Counters); //over whatever has been added since
             else Counters = null;
+        }
+
+        /// <summary>Asks the player how their Sim takes what another player's Sim is about to do, for as long as that Sim waits.</summary>
+        private void UpdateCoopReaction()
+        {
+            var asked = (vm != null && LotControl?.Parent == this) ? CoopReactions.Find(vm, vm.MyUID, true) : null;
+            if (CoopReaction != null && !CoopReaction.IsFor(asked))
+            {
+                if (CoopReaction.Parent == this) Remove(CoopReaction);
+                CoopReaction = null;
+            }
+            if (asked == null) return;
+            if (CoopReaction == null)
+            {
+                CoopReaction = new UICoopReaction(this, asked);
+                Add(CoopReaction);
+            }
+            CoopReaction.SetTimeLeft(asked.TimeLeft);
         }
 
         /// <summary>Shows the names of the other players over their Sims, just above the lot and under everything else.</summary>
@@ -866,6 +887,7 @@ namespace Simitone.Client.UI.Screens
             SetCoopStatus(CoopStatus());
             UpdateCoopPointers(state);
             UpdateCoopNames();
+            UpdateCoopReaction();
             UpdateGuestCoopButton();
             UpdateCounters();
             //a guest that is not on a lot yet (watching the host's neighbourhood, or waiting) has no buttons of

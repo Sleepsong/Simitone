@@ -20,6 +20,7 @@ namespace Simitone.Client.Network.Coop
         /// <summary>Puts this in place of the engine's own expressions. To be called once those are set up.</summary>
         public static void Install()
         {
+            CoopReactions.Install();
             VMContext.AddPrimitive(new VMPrimitiveRegistration(new CoopSelectedSim())
             {
                 Opcode = 2,
@@ -31,6 +32,7 @@ namespace Simitone.Client.Network.Coop
         public override VMPrimitiveExitCode Execute(VMStackFrame context, VMPrimitiveOperand args)
         {
             var operand = (VMExpressionOperand)args;
+            if (CoopReactions.Decide(context, operand, out var reaction)) return reaction;
             if ((operand.Operator == VMExpressionOperator.Equals || operand.Operator == VMExpressionOperator.NotEqualTo) && AsksIfSelected(operand)
                 && CoopManager.InSession && context.VM.TS1 && context.Caller is VMAvatar sim && (sim.PersistID == CoopProtocol.HostPlayerID || CoopProtocol.IsGuestID(sim.PersistID)))
             {

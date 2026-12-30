@@ -177,6 +177,13 @@ namespace Simitone.Client.UI.Panels
                 () => settings.CoopNamesOverSims ? 1 : 0,
                 (v) => settings.CoopNamesOverSims = v == 1);
 
+            //how our Sims take what the other players' Sims do to them: the players choose, or the Sims. The host's to say
+            AddRow(2, "Co-op Reactions",
+                () => new List<Tuple<string, int>>() { Tuple.Create("Players Choose", 1), Tuple.Create("Sims Choose", 0) },
+                () => ReactionsOn ? 1 : 0,
+                (v) => settings.CoopReactions = v == 1,
+                () => Network.Coop.CoopManager.Guest == null);
+
             AddRow(2, "Co-op Ping Counter",
                 () => new List<Tuple<string, int>>() { Tuple.Create("On", 1), Tuple.Create("Off", 0) },
                 () => settings.ShowPing ? 1 : 0,
@@ -356,17 +363,24 @@ namespace Simitone.Client.UI.Panels
         }
 
         private bool FreeWillShown;
+        private bool ReactionsShown;
+
+        private static bool ReactionsOn
+        {
+            get { return (Network.Coop.CoopManager.Guest != null) ? Network.Coop.CoopReactions.Active : GlobalSettings.Default.CoopReactions; }
+        }
 
         public override void Update(FSO.Common.Rendering.Framework.Model.UpdateState state)
         {
-            //the host of the game we are in can turn it on or off while this is open
-            if (FreeWillShown != FSO.SimAntics.VM.FreeWillEnabled) Refresh();
+            //the host of the game we are in can change these while this is open
+            if (FreeWillShown != FSO.SimAntics.VM.FreeWillEnabled || ReactionsShown != ReactionsOn) Refresh();
             base.Update(state);
         }
 
         private void Refresh()
         {
             FreeWillShown = FSO.SimAntics.VM.FreeWillEnabled;
+            ReactionsShown = ReactionsOn;
             foreach (var row in Rows)
             {
                 if (row.Button != null)

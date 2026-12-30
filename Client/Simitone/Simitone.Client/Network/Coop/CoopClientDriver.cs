@@ -22,7 +22,7 @@ namespace Simitone.Client.Network.Coop
             public VMNetTick Tick;
             public short? Speed;
             public int Budget; //the family's money once this tick has run
-            public bool? FreeWill; //whether Sims do things by themselves, as set on the host
+            public CoopRules? Rules; //as set on the host
             public byte[] World; //the host's neighbourhood, to load before this tick (which loads a lot state)
         }
 
@@ -56,10 +56,10 @@ namespace Simitone.Client.Network.Coop
         }
 
         /// <summary>
-        /// Queues a packet of ticks from the host. speeds, budgets and freeWill have one entry per tick, or are empty when unknown.
+        /// Queues a packet of ticks from the host. speeds, budgets and rules have one entry per tick, or are empty when unknown.
         /// world is the packed neighbourhood to load before the first of them, if any.
         /// </summary>
-        public void EnqueueTicks(byte[] data, short[] speeds, int[] budgets, bool[] freeWill, byte[] world = null)
+        public void EnqueueTicks(byte[] data, short[] speeds, int[] budgets, CoopRules[] rules, byte[] world = null)
         {
             var list = new VMNetTickList();
             try
@@ -86,7 +86,7 @@ namespace Simitone.Client.Network.Coop
                     Tick = list.Ticks[i],
                     Speed = hasSpeeds ? speeds[i] : (short?)null,
                     Budget = hasSpeeds ? budgets[i] : CoopServerDriver.NoBudget,
-                    FreeWill = hasSpeeds ? freeWill[i] : (bool?)null,
+                    Rules = hasSpeeds ? rules[i] : (CoopRules?)null,
                     World = (i == 0) ? world : null
                 });
             }
@@ -138,7 +138,11 @@ namespace Simitone.Client.Network.Coop
                     }
                 }
                 if (next.Speed.HasValue) vm.SpeedMultiplier = next.Speed.Value;
-                if (next.FreeWill.HasValue) VM.FreeWillEnabled = next.FreeWill.Value;
+                if (next.Rules.HasValue)
+                {
+                    VM.FreeWillEnabled = next.Rules.Value.HasFlag(CoopRules.FreeWill);
+                    CoopReactions.Active = next.Rules.Value.HasFlag(CoopRules.Reactions);
+                }
                 ExecutedAnything = true;
                 Utils.SimOutfits.Complete(vm);
                 var sync = (next.Tick.Commands.Count > 0) ? next.Tick.Commands[0].Command as VMStateSyncCmd : null;

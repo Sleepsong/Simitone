@@ -46,8 +46,8 @@ namespace Simitone.Client.Network.Coop
         private readonly ConditionalWeakTable<byte[], short[]> SpeedsByPacket = new ConditionalWeakTable<byte[], short[]>();
         private readonly List<int> PendingBudgets = new List<int>();
         private readonly ConditionalWeakTable<byte[], int[]> BudgetsByPacket = new ConditionalWeakTable<byte[], int[]>();
-        private readonly List<bool> PendingFreeWill = new List<bool>(); //whether Sims had free will in each tick: it changes what they do
-        private readonly ConditionalWeakTable<byte[], bool[]> FreeWillByPacket = new ConditionalWeakTable<byte[], bool[]>();
+        private readonly List<CoopRules> PendingRules = new List<CoopRules>(); //the host's settings in each tick: they change what Sims do
+        private readonly ConditionalWeakTable<byte[], CoopRules[]> RulesByPacket = new ConditionalWeakTable<byte[], CoopRules[]>();
         public const int NoBudget = int.MinValue; //no family on the lot
         //Sims claimed by a command that has not run yet, so two players cannot take the same Sim in one tick
         private readonly Dictionary<short, uint> PendingClaims = new Dictionary<short, uint>();
@@ -308,8 +308,8 @@ namespace Simitone.Client.Network.Coop
                 RecordBudget(); //sent from inside the last of these ticks, but after it has run
                 SpeedsByPacket.AddOrUpdate(msg.Data, PendingSpeeds.ToArray());
                 BudgetsByPacket.AddOrUpdate(msg.Data, PendingBudgets.ToArray());
-                FreeWillByPacket.AddOrUpdate(msg.Data, PendingFreeWill.ToArray());
-                PendingFreeWill.Clear();
+                RulesByPacket.AddOrUpdate(msg.Data, PendingRules.ToArray());
+                PendingRules.Clear();
                 PendingSpeeds.Clear();
                 PendingBudgets.Clear();
             };
@@ -334,9 +334,9 @@ namespace Simitone.Client.Network.Coop
         /// <summary>
         /// Whether Sims had free will on the host in each tick of this packet, or null if it is not a tick packet.
         /// </summary>
-        public bool[] GetFreeWill(byte[] packet)
+        public CoopRules[] GetRules(byte[] packet)
         {
-            return FreeWillByPacket.TryGetValue(packet, out var freeWill) ? freeWill : null;
+            return RulesByPacket.TryGetValue(packet, out var rules) ? rules : null;
         }
 
         private void RecordBudget()
@@ -358,7 +358,8 @@ namespace Simitone.Client.Network.Coop
                 vm.SpeedMultiplier = -2;
             }
             PendingSpeeds.Add((short)System.Math.Max(short.MinValue, System.Math.Min(short.MaxValue, vm.SpeedMultiplier)));
-            PendingFreeWill.Add(VM.FreeWillEnabled);
+            CoopReactions.Active = FSO.Client.GlobalSettings.Default.CoopReactions && GuestIDs.Count > 0;
+            PendingRules.Add((VM.FreeWillEnabled ? CoopRules.FreeWill : 0) | (CoopReactions.Active ? CoopRules.Reactions : 0));
             var redraw = ArchitecturePending; //set once the command is queued, so if it is set, this tick runs it
             ArchitecturePending = false;
             Utils.SimOutfits.Complete(vm);
