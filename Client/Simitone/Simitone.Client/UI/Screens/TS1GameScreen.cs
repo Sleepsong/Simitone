@@ -60,8 +60,7 @@ namespace Simitone.Client.UI.Screens
         public CoopClient CoopGuest { get { return CoopManager.Guest; } } //we are following someone else's game
         public bool IsCoopGuest { get { return CoopManager.IsGuest; } }
         private bool GuestLotShown; //the guest's lot UI is added once the first lot state has arrived
-        private UILabel CoopStatusLabel; //what a guest is waiting for
-        private UILabel CoopStatusShadow;
+        private readonly List<UILabel> CoopStatusLabels = new List<UILabel>(); //what a player is waiting for, and what just happened
         private string CoopStatusShown;
         private UIMobileAlert CoopLeaveAlert;
         private UICoopPointers CoopPointers; //the other players' mouse pointers, while the neighbourhood is showing
@@ -446,37 +445,51 @@ namespace Simitone.Client.UI.Screens
         {
             if (text == CoopStatusShown) return;
             CoopStatusShown = text;
-            if (text == null)
+            foreach (var label in CoopStatusLabels) Remove(label);
+            CoopStatusLabels.Clear();
+            if (text == null) return;
+            var lines = text.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
             {
-                if (CoopStatusLabel == null) return;
-                Remove(CoopStatusShadow);
-                Remove(CoopStatusLabel);
-                CoopStatusLabel = null;
-                CoopStatusShadow = null;
-                return;
+                AddCoopStatusLabel(lines[i], new Vector2(2, 26 + i * 30), Color.Black * 0.6f);
+                AddCoopStatusLabel(lines[i], new Vector2(0, 24 + i * 30), Color.White);
             }
-            if (CoopStatusLabel == null)
+        }
+
+        private void AddCoopStatusLabel(string text, Vector2 position, Color color)
+        {
+            var label = new UILabel();
+            label.Alignment = TextAlignment.Middle | TextAlignment.Center;
+            label.CaptionStyle = label.CaptionStyle.Clone();
+            label.CaptionStyle.Size = 19;
+            label.CaptionStyle.Color = color;
+            label.Size = new Vector2(ScreenWidth, 48);
+            label.Position = position;
+            label.Caption = text;
+            CoopStatusLabels.Add(label);
+            Add(label);
+        }
+
+        /// <summary>
+        /// What co-op has to tell this player right now: what it is waiting for, and what just happened.
+        /// </summary>
+        private string CoopStatus()
+        {
+            var status = CoopManager.Status ?? ((TS1NeighPanel != null && vm == null) ? CoopManager.HostStatus : null);
+            var question = (vm != null && (IsCoopGuest || HasCoopGuests)) ? LotControl?.QuestionForOthers : null;
+            if (status == null && question != null)
             {
-                CoopStatusLabel = new UILabel();
-                CoopStatusLabel.Alignment = TextAlignment.Middle | TextAlignment.Center;
-                CoopStatusLabel.CaptionStyle = CoopStatusLabel.CaptionStyle.Clone();
-                CoopStatusLabel.CaptionStyle.Size = 19;
-                CoopStatusLabel.CaptionStyle.Color = Color.White;
-
-                CoopStatusShadow = new UILabel();
-                CoopStatusShadow.Alignment = TextAlignment.Middle | TextAlignment.Center;
-                CoopStatusShadow.CaptionStyle = CoopStatusLabel.CaptionStyle.Clone();
-                CoopStatusShadow.CaptionStyle.Color = Color.Black * 0.6f;
-
-                Add(CoopStatusShadow);
-                Add(CoopStatusLabel);
+                var owner = question.PersistID;
+                var asked = (IsCoopGuest ? CoopGuest.Players.Contains(owner) : HasCoopGuests && owner != 0) ? owner : CoopProtocol.HostPlayerID;
+                status = "Waiting for " + MidSentence(CoopManager.PlayerName(asked)) + " to answer a question" + ((question is VMAvatar) ? " for " + question.Name : "") + "...";
             }
-            CoopStatusLabel.Size = new Vector2(ScreenWidth, 48);
-            CoopStatusLabel.Position = new Vector2(0, 24);
-            CoopStatusShadow.Size = CoopStatusLabel.Size;
-            CoopStatusShadow.Position = CoopStatusLabel.Position + new Vector2(2);
-            CoopStatusLabel.Caption = text;
-            CoopStatusShadow.Caption = text;
+            var news = CoopManager.RecentNews;
+            return (status == null) ? news : (news == null) ? status : status + "\n" + news;
+        }
+
+        private static string MidSentence(string player)
+        {
+            return (player == "The host" || player == "Your friend" || player == "A guest") ? char.ToLowerInvariant(player[0]) + player.Substring(1) : player;
         }
 
         private void BringCoopStatusToFront()
@@ -486,11 +499,11 @@ namespace Simitone.Client.UI.Screens
                 Remove(GuestCoopButton);
                 Add(GuestCoopButton);
             }
-            if (CoopStatusLabel == null) return;
-            Remove(CoopStatusShadow);
-            Remove(CoopStatusLabel);
-            Add(CoopStatusShadow);
-            Add(CoopStatusLabel);
+            foreach (var label in CoopStatusLabels)
+            {
+                Remove(label);
+                Add(label);
+            }
         }
 
         /// <summary>
@@ -717,7 +730,7 @@ namespace Simitone.Client.UI.Screens
         public override void Update(FSO.Common.Rendering.Framework.Model.UpdateState state)
         {
             //a guest is told what it is waiting for; a host at the neighbourhood, that it is hosting and for whom
-            SetCoopStatus(CoopManager.Status ?? ((TS1NeighPanel != null && vm == null) ? CoopManager.HostStatus : null));
+            SetCoopStatus(CoopStatus());
             UpdateCoopPointers(state);
             UpdateGuestCoopButton();
             //a guest that is not on a lot yet (watching the host's neighbourhood, or waiting) has no buttons of

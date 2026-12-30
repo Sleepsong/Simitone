@@ -37,6 +37,9 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public Task<CoopManifest> Content = Task.FromResult(new CoopManifest());
 
+        /// <summary>The name of this game's player, for guests to see. May be empty.</summary>
+        public string HostName;
+
         /// <summary>How many object files have been sent to guests.</summary>
         public int ContentFilesSent { get { return SentCount; } }
 
@@ -53,8 +56,8 @@ namespace Simitone.Client.Network.Coop
 
         /// <summary>A guest asked for a game speed (0 pause, 1-3 as on the clock).</summary>
         public event Action<int> OnSpeedRequest;
-        /// <summary>A guest joined (true) or left (false). The string is their name.</summary>
-        public event Action<string, bool> OnGuestChange;
+        /// <summary>A guest (an ID and their name) joined (true) or left (false).</summary>
+        public event Action<uint, string, bool> OnGuestChange;
         /// <summary>
         /// A guest that is joining (an ID and their name) has different mods. The guest waits for <see cref="AnswerMods"/>
         /// if the two can play together. If not, it has been turned away already.
@@ -226,7 +229,7 @@ namespace Simitone.Client.Network.Coop
                                 foreach (var item in greeting) conn.Send(item.Key, item.Value);
                             }
                             if (Driver != null) AddToDriver(state.Client);
-                            OnGuestChange?.Invoke(state.Client.AvatarState.Name, true);
+                            OnGuestChange?.Invoke(state.Client.PersistID, state.Client.AvatarState.Name, true);
                         }
                         break;
                     case CoopFrameKind.HouseRequest:
@@ -268,7 +271,7 @@ namespace Simitone.Client.Network.Coop
                                 Driver.DisconnectClient(guest);
                             }
                             SendPlayers();
-                            OnGuestChange?.Invoke(guest.AvatarState.Name, false);
+                            OnGuestChange?.Invoke(guest.PersistID, guest.AvatarState.Name, false);
                         }
                         break;
                 }
@@ -310,7 +313,7 @@ namespace Simitone.Client.Network.Coop
                 return;
             }
             if (PackedContent == null) PackedContent = Content.Result.Pack();
-            if (name.Length > 32) name = name.Substring(0, 32);
+            name = CoopManager.CleanName(name);
 
             var id = NextGuestID++;
             var guest = new VMNetClient
@@ -525,7 +528,12 @@ namespace Simitone.Client.Network.Coop
                 {
                     writer.Write(Guests.Count + 1);
                     writer.Write(CoopProtocol.HostPlayerID);
-                    foreach (var guest in Guests) writer.Write(guest.PersistID);
+                    writer.Write(HostName ?? "");
+                    foreach (var guest in Guests)
+                    {
+                        writer.Write(guest.PersistID);
+                        writer.Write(guest.AvatarState.Name);
+                    }
                 }
                 var data = stream.ToArray();
                 foreach (var guest in Guests) ((CoopConnection)guest.NetHandle).Send(CoopFrameKind.Players, data);

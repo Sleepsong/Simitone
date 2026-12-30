@@ -812,6 +812,9 @@ namespace Simitone.Client.UI.Panels
         }
 
         private WorldZoom LastZoom;
+        /// <summary>Co-op: the Sim or object an open question is about that another player has to answer, or null.</summary>
+        public FSO.SimAntics.VMEntity QuestionForOthers { get { return (HeldDialog == null) ? null : vm.GlobalBlockingDialog; } }
+
         /// <summary>
         /// The game stands still until an open question is answered. If the player it was put to has left, or let go of
         /// the Sim it is about, it falls to someone else: ask here if that is us.

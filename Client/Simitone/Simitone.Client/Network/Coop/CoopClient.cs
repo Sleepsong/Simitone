@@ -28,6 +28,9 @@ namespace Simitone.Client.Network.Coop
         /// <summary>The player IDs of everyone in the session (the host and all guests, including us).</summary>
         public HashSet<uint> Players { get; private set; } = new HashSet<uint>();
 
+        /// <summary>The names (possibly empty) of everyone in the session, by player ID.</summary>
+        public Dictionary<uint, string> PlayerNames { get; private set; } = new Dictionary<uint, string>();
+
         /// <summary>The host accepted us and we have its objects; PlayerID is set and the lot state will follow.</summary>
         public event Action OnWelcome;
         /// <summary>
@@ -292,12 +295,18 @@ namespace Simitone.Client.Network.Coop
                         PendingWorld = null;
                         break;
                     case CoopFrameKind.Players:
-                        if (frame.Data.Length < 4) break;
-                        var playerCount = BitConverter.ToInt32(frame.Data, 0);
-                        if (playerCount < 0 || frame.Data.Length != 4 + playerCount * 4) break;
-                        var players = new HashSet<uint>();
-                        for (int i = 0; i < playerCount; i++) players.Add(BitConverter.ToUInt32(frame.Data, 4 + i * 4));
-                        Players = players;
+                        var players = new Dictionary<uint, string>();
+                        try
+                        {
+                            using (var reader = new BinaryReader(new MemoryStream(frame.Data)))
+                            {
+                                var playerCount = reader.ReadInt32();
+                                for (int i = 0; i < playerCount; i++) players[reader.ReadUInt32()] = CoopManager.CleanName(reader.ReadString());
+                            }
+                        }
+                        catch (Exception) { break; }
+                        Players = new HashSet<uint>(players.Keys);
+                        PlayerNames = players;
                         break;
                     case CoopFrameKind.World:
                         if (PlayerID != 0) PendingWorld = frame.Data;
@@ -337,6 +346,14 @@ namespace Simitone.Client.Network.Coop
                         try
                         {
                             using (var reader = new BinaryReader(new MemoryStream(frame.Data))) OnNotice?.Invoke(reader.ReadString());
+                        }
+                        catch (Exception) { }
+                        break;
+                    case CoopFrameKind.News:
+                        if (PlayerID == 0) break;
+                        try
+                        {
+                            using (var reader = new BinaryReader(new MemoryStream(frame.Data))) CoopManager.Say(reader.ReadString());
                         }
                         catch (Exception) { }
                         break;

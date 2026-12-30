@@ -31,7 +31,7 @@ namespace Simitone.Client.Network.Coop
         Reject = 17,      //string reason
         Tick = 18,        //byte n, int16[n] game speed for each tick (n is 0 when unknown), int32[n] the family's money after each, then a serialized VMNetTickList
         Direct = 19,      //a serialized VMNetCommand, run immediately by this guest only
-        Players = 21,     //int32 n, uint32[n] the player IDs of everyone in the session, the host's first
+        Players = 21,     //int32 n, then the player ID (uint32) and name (string) of everyone in the session, the host's first
         ContentFile = 22, //int32 index into the host's manifest, then that file's bytes
         Lobby = 23,       //a packed CoopWorld: the host's neighbourhood as it is now, for the neighbourhood screen
         Scene = 24,       //byte CoopScene where the host is, uint16 area, int32 house being viewed (0 none), int32 family being moved in (-1 none)
@@ -48,6 +48,7 @@ namespace Simitone.Client.Network.Coop
 
         //host -> guest
         TripQuestion = 31, //byte 1 to ask this player whether their Sim comes along on a trip or 0 to say somebody else is asked, string text, string the Sim's name. Empty: it is settled
+        News = 32,        //string: something that just happened, shown for a moment at the top of the screen
 
         //never sent: queued locally when a connection ends. payload is a UTF8 reason, possibly empty
         Closed = 255
@@ -73,7 +74,7 @@ namespace Simitone.Client.Network.Coop
 
     public static class CoopProtocol
     {
-        public const int Version = 14;
+        public const int Version = 15;
         public const int DefaultPort = 37565;
         public const int MaxFrameSize = 64 * 1024 * 1024; //lot states are a few MB at most
 

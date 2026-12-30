@@ -30,6 +30,77 @@ namespace Simitone.Client.Network.Coop
         /// <summary>A line telling a guest what it is waiting for, or null. The game screen shows it.</summary>
         public static string Status { get; private set; }
 
+        #region Names and news
+
+        private const double NewsTime = 6; //seconds
+        private const int MaxNews = 3;
+
+        private struct NewsItem
+        {
+            public string Text;
+            public DateTime Until;
+        }
+
+        private static readonly List<NewsItem> News = new List<NewsItem>();
+
+        /// <summary>What happened in the last few seconds, one line each, or null. The game screen shows it.</summary>
+        public static string RecentNews
+        {
+            get { return (News.Count == 0) ? null : string.Join("\n", News.ConvertAll(x => x.Text)); }
+        }
+
+        /// <summary>Tells this player, for a few seconds, that something happened.</summary>
+        public static void Say(string text)
+        {
+            text = CleanText(text, 120);
+            if (text == "") return;
+            Console.WriteLine("COOP news: " + text);
+            News.RemoveAll(x => x.Text == text);
+            News.Add(new NewsItem { Text = text, Until = DateTime.UtcNow.AddSeconds(NewsTime) });
+            if (News.Count > MaxNews) News.RemoveAt(0);
+        }
+
+        /// <summary>On the host: tells everyone but the player it is about, who knows.</summary>
+        private static void Announce(string text, uint about)
+        {
+            if (about != CoopProtocol.HostPlayerID) Say(text);
+            using (var stream = new System.IO.MemoryStream())
+            {
+                using (var writer = new System.IO.BinaryWriter(stream)) writer.Write(text);
+                Host?.SendToGuests(CoopFrameKind.News, stream.ToArray(), about);
+            }
+        }
+
+        //what other games send ends up on our screen, where brackets would be taken for formatting
+        private static string CleanText(string text, int length)
+        {
+            var clean = new System.Text.StringBuilder();
+            foreach (var c in text ?? "")
+            {
+                if (!char.IsControl(c) && c != '[' && c != ']') clean.Append(c);
+            }
+            text = clean.ToString().Trim();
+            return (text.Length > length) ? text.Substring(0, length) : text;
+        }
+
+        public static string CleanName(string name)
+        {
+            return CleanText(name, 32);
+        }
+
+        /// <summary>What to call a player in the session, to start a sentence with.</summary>
+        public static string PlayerName(uint player)
+        {
+            string name = null;
+            if (Guest != null) Guest.PlayerNames.TryGetValue(player, out name);
+            else if (player == CoopProtocol.HostPlayerID) name = Host?.HostName;
+            else name = Host?.GuestName(player);
+            if (!string.IsNullOrWhiteSpace(name)) return name;
+            return (player == CoopProtocol.HostPlayerID) ? "The host" : (Guest == null && Host?.GuestCount <= 1) ? "Your friend" : "A guest";
+        }
+
+        #endregion
+
         /// <summary>True while this game is in a session, hosting or as a guest.</summary>
         public static bool InSession { get { return Host != null || Guest != null; } }
 
@@ -46,6 +117,7 @@ namespace Simitone.Client.Network.Coop
         {
             Host?.Update();
             Guest?.Update(); //can end the session
+            News.RemoveAll(x => x.Until < DateTime.UtcNow);
             if (Guest != null)
             {
                 CheckGuestWorld();
@@ -107,6 +179,7 @@ namespace Simitone.Client.Network.Coop
             //what guests compare their own objects with, and fetch what they lack from
             session.Content = CoopContentScanner.BuildLocalAsync();
             session.ReadHouse = CoopWorld.ReadHouse;
+            session.HostName = CleanName(GlobalSettings.Default.LastUser);
             session.Greeting = Greet;
             session.OnModsDiffer += HostModsDiffer;
             session.OnModsDropped += HostModsDropped;
@@ -118,8 +191,9 @@ namespace Simitone.Client.Network.Coop
             {
                 if (CoopOptions.GuestsControlSpeed) Game?.ChangeSpeedTo(speed);
             };
-            session.OnGuestChange += (name, joined) =>
+            session.OnGuestChange += (guestID, name, joined) =>
             {
+                Announce((name == "" ? "Your friend" : name) + (joined ? " joined the game" : " left the game"), guestID);
                 Console.WriteLine("COOP " + (name == "" ? "a guest" : name) + (joined ? " joined" : " left") + " (" + session.GuestCount + " connected)");
                 if (!joined && CasHolder != CoopProtocol.HostPlayerID && session.GuestName(CasHolder) == null)
                 {
@@ -620,7 +694,7 @@ namespace Simitone.Client.Network.Coop
             guest.OnTripQuestion += CoopTrip.GuestQuestion;
             guest.OnPointer += (player, x, y, shown) =>
             {
-                if (player != MyID) SetPointer(player, (player == CoopProtocol.HostPlayerID) ? "Host" : "Guest", x, y, shown);
+                if (player != MyID) SetPointer(player, PlayerName(player), x, y, shown);
             };
             guest.OnClosed += (reason) =>
             {
