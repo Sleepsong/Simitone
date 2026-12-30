@@ -53,6 +53,13 @@ namespace Simitone.Client.Network.Coop
         public bool? LoadingSimless;
         private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
 
+        /// <summary>Whether this command is about an object another player is moving.</summary>
+        private bool IsHeld(uint actor, short objectID)
+        {
+            var obj = VM?.GetObjectById(objectID);
+            return obj != null && CoopManager.HeldByOther(obj.MultitileGroup.BaseObject.ObjectID, actor) != 0;
+        }
+
         //the Sim (by GUID) each player last controlled, to give it back to them on the next lot
         private static readonly Dictionary<uint, uint> LastSims = new Dictionary<uint, uint>();
 
@@ -371,6 +378,8 @@ namespace Simitone.Client.Network.Coop
                 if (DialogAnswerPending || (VM.GlobalBlockingDialog == null && VM.LastSpeedMultiplier == 0)) return;
                 DialogAnswerPending = true;
             }
+            if (cmd is VMNetMoveObjectCmd move && IsHeld(cmd.ActorUID, move.ObjectID)) return;
+            if (cmd is VMNetDeleteObjectCmd delete && IsHeld(cmd.ActorUID, delete.ObjectID)) return;
 
             if (cmd is VMNetChangeControlCmd control)
             {

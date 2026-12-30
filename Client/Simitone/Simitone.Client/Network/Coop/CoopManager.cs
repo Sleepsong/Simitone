@@ -552,10 +552,12 @@ namespace Simitone.Client.Network.Coop
                     SetCasHolder(CoopProtocol.HostPlayerID); //they left holding control of Create-a-Family
                 }
                 if (!joined) DropPointers(session);
+                if (!joined) SetHold(guestID, 0);
             };
             session.OnPointer += HostPointer;
             session.OnTripAnswer += CoopTrip.Answer;
             session.OnSay += GuestSays;
+            session.OnHold += SetHold;
             session.OnCasEdit += HostCasEdit;
             session.OnCasRelease += (guestID) =>
             {
@@ -587,6 +589,7 @@ namespace Simitone.Client.Network.Coop
             ModDialogs.Clear();
             Host.Shutdown();
             Host = null;
+            ClearHolds();
             Pointers.Clear();
             Console.WriteLine("COOP stopped hosting");
         }
@@ -603,10 +606,77 @@ namespace Simitone.Client.Network.Coop
                 if (lobby != null) frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Lobby, lobby));
             }
             frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Scene, PackScene()));
+            frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Holds, PackHolds()));
             frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Weather, BitConverter.GetBytes(HostWeather)));
             if (Scene == CoopScene.CreateFamily) frames.Add(new KeyValuePair<CoopFrameKind, byte[]>(CoopFrameKind.Cas, PackCas()));
             return frames;
         }
+
+        #region Objects being moved. The host keeps the list
+
+        private static readonly Dictionary<uint, short> Holds = new Dictionary<uint, short>(); //by player, the object they have picked up in buy mode
+        private static short MyHold;
+
+        /// <summary>This player has picked up an object to move, or let go of it (0).</summary>
+        public static void ReportHold(short objectID)
+        {
+            if (objectID == MyHold) return;
+            MyHold = objectID;
+            if (Guest != null) Guest.SendHold(objectID);
+            else if (Host != null) SetHold(CoopProtocol.HostPlayerID, objectID);
+        }
+
+        /// <summary>The player other than this one that is moving this object right now, or 0. The ID is of the base object of its group.</summary>
+        public static uint HeldByOther(short objectID, uint player)
+        {
+            foreach (var hold in Holds)
+            {
+                if (hold.Value == objectID && hold.Key != player) return hold.Key;
+            }
+            return 0;
+        }
+
+        public static bool AnyHolds { get { return Holds.Count > 0; } }
+
+        private static void SetHold(uint player, short objectID)
+        {
+            //somebody else was first: they find that out from the list, which goes out either way
+            if (objectID != 0 && HeldByOther(objectID, player) == 0) Holds[player] = objectID;
+            else if (!Holds.Remove(player) && objectID == 0) return;
+            Host?.SendToGuests(CoopFrameKind.Holds, PackHolds());
+        }
+
+        private static void ClearHolds()
+        {
+            MyHold = 0;
+            if (Holds.Count == 0) return;
+            Holds.Clear();
+            Host?.SendToGuests(CoopFrameKind.Holds, PackHolds());
+        }
+
+        private static byte[] PackHolds()
+        {
+            var data = new byte[4 + Holds.Count * 6];
+            BitConverter.TryWriteBytes(new Span<byte>(data, 0, 4), Holds.Count);
+            var at = 4;
+            foreach (var hold in Holds)
+            {
+                BitConverter.TryWriteBytes(new Span<byte>(data, at, 4), hold.Key);
+                BitConverter.TryWriteBytes(new Span<byte>(data, at + 4, 2), hold.Value);
+                at += 6;
+            }
+            return data;
+        }
+
+        /// <summary>On a guest: the host says who is moving what.</summary>
+        public static void GuestHolds(byte[] data)
+        {
+            if (data.Length < 4 || (data.Length - 4) % 6 != 0) return;
+            Holds.Clear();
+            for (int at = 4; at < data.Length; at += 6) Holds[BitConverter.ToUInt32(data, at)] = BitConverter.ToInt16(data, at + 4);
+        }
+
+        #endregion
 
         /// <summary>The weather on the host's lot, as it is set there (see WeatherController). For guests.</summary>
         public static short HostWeather { get; private set; }
@@ -712,6 +782,7 @@ namespace Simitone.Client.Network.Coop
         {
             Scene = CoopScene.Lot;
             SceneHouse = 0;
+            ClearHolds();
             ReportPointer(0, 0, false);
             if (Host == null) return;
             SendScene();
@@ -1331,6 +1402,7 @@ namespace Simitone.Client.Network.Coop
             GuestModDialog = null;
             ClosePasswordDialog();
             Status = null;
+            ClearHolds();
             HousesAwaited.Clear();
             Pointers.Clear();
             PointerShown = false;

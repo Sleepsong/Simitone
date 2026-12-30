@@ -97,6 +97,8 @@ namespace Simitone.Client.Network.Coop
         public event Action<uint> OnCasRelease;
         /// <summary>A guest (by player ID) answered whether their Sim comes along on a trip.</summary>
         public event Action<uint, bool> OnTripAnswer;
+        /// <summary>A guest (by player ID) picked up an object to move, or let go of it (0).</summary>
+        public event Action<uint, short> OnHold;
         /// <summary>A guest (by player ID) said something in the chat.</summary>
         public event Action<uint, string> OnSay;
         /// <summary>A guest (by player ID) moved its mouse over the neighbourhood: where to, and whether it is on it at all.</summary>
@@ -232,6 +234,9 @@ namespace Simitone.Client.Network.Coop
                 {
                     case CoopFrameKind.Hello:
                         if (conn.Tag == null) HandleHello(conn, frame.Data);
+                        break;
+                    case CoopFrameKind.Hold:
+                        if (guest != null && frame.Data.Length == 2) OnHold?.Invoke(guest.PersistID, BitConverter.ToInt16(frame.Data, 0));
                         break;
                     case CoopFrameKind.Password:
                         if (conn.Tag is Stranger stranger) HandlePassword(conn, stranger, frame.Data);

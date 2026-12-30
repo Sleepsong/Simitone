@@ -281,6 +281,12 @@ namespace Simitone.Client.Network.Coop
         /// <summary>How long the host's game takes to answer, in ms, or null if that is not known yet.</summary>
         public int? Ping { get { return Connection?.Ping; } }
 
+        /// <summary>Tells the host this player has picked up an object to move, or let go of it (0).</summary>
+        public void SendHold(short objectID)
+        {
+            Connection?.Send(CoopFrameKind.Hold, BitConverter.GetBytes(objectID));
+        }
+
         /// <summary>Leaves the session. OnClosed is not fired for this.</summary>
         public void Disconnect()
         {
@@ -390,6 +396,9 @@ namespace Simitone.Client.Network.Coop
                             OnScene?.Invoke((CoopScene)frame.Data[0], BitConverter.ToUInt16(frame.Data, 1),
                                 BitConverter.ToInt32(frame.Data, 3), BitConverter.ToInt32(frame.Data, 7));
                         }
+                        break;
+                    case CoopFrameKind.Holds:
+                        if (PlayerID != 0) CoopManager.GuestHolds(frame.Data);
                         break;
                     case CoopFrameKind.Weather:
                         if (PlayerID != 0) CoopManager.GuestWeather(frame.Data);

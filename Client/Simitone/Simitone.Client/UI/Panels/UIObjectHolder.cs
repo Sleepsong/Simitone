@@ -26,6 +26,7 @@ using FSO.Client.UI.Controls;
 using FSO.Common.Rendering.Framework;
 using FSO.Content;
 using FSO.Client;
+using Simitone.Client.Network.Coop;
 using Simitone.Client.Utils;
 
 namespace Simitone.Client.UI.Panels
@@ -189,7 +190,42 @@ namespace Simitone.Client.UI.Panels
                 }
             }
             Holding = null;
+            CoopManager.ReportHold(0);
             vm.Tick();
+        }
+
+        /// <summary>
+        /// Co-op: another player that is moving this object right now, or something it stands on or that stands on it. 0 if nobody is.
+        /// </summary>
+        private uint HeldByOther(VMEntity entity)
+        {
+            if (!CoopManager.AnyHolds) return 0;
+            for (var on = entity.Container; on != null; on = on.Container)
+            {
+                var player = CoopManager.HeldByOther(on.MultitileGroup.BaseObject.ObjectID, CoopManager.MyID);
+                if (player != 0) return player;
+            }
+            return HeldWithin(entity);
+        }
+
+        private uint HeldWithin(VMEntity entity)
+        {
+            var player = CoopManager.HeldByOther(entity.MultitileGroup.BaseObject.ObjectID, CoopManager.MyID);
+            foreach (var obj in entity.MultitileGroup.Objects)
+            {
+                for (int i = 0; i < obj.TotalSlots() && player == 0; i++)
+                {
+                    var slot = obj.GetSlot(i);
+                    if (slot != null) player = HeldWithin(slot);
+                }
+            }
+            return player;
+        }
+
+        private void SayHeld(uint player)
+        {
+            CoopManager.Say(CoopManager.PlayerName(player) + " is moving that right now");
+            HITVM.Get().PlaySoundEvent(UISounds.Error);
         }
 
         private void RecursiveDelete(VMContext context, VMEntity real)
@@ -344,6 +380,15 @@ namespace Simitone.Client.UI.Panels
             MouseClicked = (MouseIsDown && (!MouseWasDown));
 
             CursorType cur = CursorType.SimsMove;
+            if (Holding?.RealEnt != null && Holding.IsBought)
+            {
+                var other = HeldByOther(Holding.RealEnt); //both picked it up at once, and they were first
+                if (other != 0)
+                {
+                    Cancel();
+                    SayHeld(other);
+                }
+            }
             if (Holding != null)
             {
                 if (Roommate) cur = CursorType.SimsPlace;
@@ -473,7 +518,12 @@ namespace Simitone.Client.UI.Panels
                     var success = (Roommate || objGroup.SalePrice > -1) ? objGroup.BaseObject.IsUserMovable(vm.Context, false) : VMPlacementError.ObjectNotOwnedByYou;
                     if (GameFacade.EnableMod) success = VMPlacementError.Success;
                     if (objBasePos.Level != World.State.Level) success = VMPlacementError.CantEffectFirstLevelFromSecondLevel;
-                    if (success == VMPlacementError.Success)
+                    var holder = HeldByOther(objGroup.BaseObject);
+                    if (holder != 0)
+                    {
+                        SayHeld(holder);
+                    }
+                    else if (success == VMPlacementError.Success)
                     {
                         var ghostGroup = (UseNet) ? vm.Context.GhostCopyGroup(objGroup) : objGroup ;
                         ghostGroup.ChangePosition(objGroup.BaseObject.Position, objGroup.BaseObject.Direction, vm.Context, VMPlaceRequestFlags.Default);
@@ -484,6 +534,7 @@ namespace Simitone.Client.UI.Panels
                         if (UseNet) RecursiveHide(Holding.RealEnt);
                         Holding.CanDelete = canDelete;
                         Holding.MoveTarget = newHover;
+                        CoopManager.ReportHold(objGroup.BaseObject.ObjectID);
                         var estBase = state.MouseState.Position; //FSOEnvironment.SoftwareKeyboard ? new Point(UIScreen.Current.ScreenWidth / 2, UIScreen.Current.ScreenHeight / 2) : state.MouseState.Position;
                         Holding.TilePosOffset = new Vector2(objBasePos.x / 16f, objBasePos.y / 16f) - World.EstTileAtPosWithScroll(new Vector2(estBase.X, estBase.Y) / FSOEnvironment.DPIScaleFactor);
                         if (OnPickup != null) OnPickup(Holding, state);

@@ -61,6 +61,8 @@ namespace Simitone.Client.Network.Coop
         PasswordWanted = 35, //byte: whether the last one was wrong, byte[16] a salt. Comes instead of Ticket and Welcome until the password is right
 
         Weather = 36,     //int16: what the host's weather is set to (see WeatherController). Automatic weather follows the lot's clock, so it needs no more
+        Hold = 37,        //int16: from a guest, the object it has picked up to move, or 0 when it lets go
+        Holds = 38,       //from the host: int32 n, then for each of n players that hold something, uint32 player, int16 object
         PingAsk = 39,     //either way: int64, whatever the sender likes. Answered at once with PingAnswer and the same number
         PingAnswer = 40,  //either way
 
