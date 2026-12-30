@@ -96,6 +96,7 @@ namespace Simitone.Client.UI.Screens
 
             (new Thread(() => {
                 VMContext.InitVMConfig(true);
+                Simitone.Client.Network.Coop.CoopSelectedSim.Install();
                 FSO.Content.Content.Init(GlobalSettings.Default.StartupPath, GameFacade.GraphicsDevice);
                 lock (this)
                 {
