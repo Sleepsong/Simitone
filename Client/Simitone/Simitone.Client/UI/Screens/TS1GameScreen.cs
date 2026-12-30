@@ -915,6 +915,7 @@ namespace Simitone.Client.UI.Screens
             GameFacade.Scenes.Remove(World);
             World.Dispose();
             //LotControl.Dispose();
+            LotControl.CloseQuestion();
             this.Remove(LotControl);
             this.Remove(Frontend);
             vm.SuppressBHAVChanges();

@@ -585,6 +585,9 @@ namespace Simitone.Client.Network.Coop
             guest.OnScene += (scene, area, house, moveIn) =>
             {
                 if (scene != HostScene) Console.WriteLine("COOP the host is at: " + scene);
+                //the host went straight from one lot to another (downtown, or back home). Nothing of the old one fits
+                //the new: it can be another size, for one. So close it, and start on the new one from scratch.
+                if (scene == CoopScene.Lot && HostScene == CoopScene.Lot && Game?.InLot == true) Game.GuestLeaveLot();
                 HostScene = scene;
                 HostArea = area;
                 HostHouse = house;

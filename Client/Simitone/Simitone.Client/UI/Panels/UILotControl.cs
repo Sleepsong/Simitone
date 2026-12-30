@@ -360,6 +360,26 @@ namespace Simitone.Client.UI.Panels
             TS1NeighSelector = null;
         }
 
+        /// <summary>
+        /// The lot is closing: takes down the question it was asking, if any. (In co-op the host can leave the lot
+        /// while a guest has one open.)
+        /// </summary>
+        public void CloseQuestion()
+        {
+            HeldDialog = null;
+            if (BlockingDialog != null)
+            {
+                UIScreen.RemoveDialog(BlockingDialog);
+                BlockingDialog = null;
+            }
+            if (TS1NeighSelector != null)
+            {
+                TS1NeighSelector.ShowHouse(0);
+                Parent?.Remove(TS1NeighSelector);
+                TS1NeighSelector = null;
+            }
+        }
+
         private void DialogButton0(UIElement button) { DialogResponse(0); }
         private void DialogButton1(UIElement button) { DialogResponse(1); }
         private void DialogButton2(UIElement button) { DialogResponse(2); }
