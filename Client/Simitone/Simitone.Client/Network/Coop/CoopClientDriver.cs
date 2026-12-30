@@ -4,6 +4,7 @@ using FSO.SimAntics.NetPlay.Model;
 using FSO.SimAntics.NetPlay.Model.Commands;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.IO;
 
@@ -163,6 +164,7 @@ namespace Simitone.Client.Network.Coop
                     //the host pays for what anyone buys, builds or sells, and no command says so
                     var family = vm.TS1State?.CurrentFamily;
                     if (next.Budget != CoopServerDriver.NoBudget && family != null) family.Budget = next.Budget;
+                    if (next.Tick.Commands.Any(x => x.Command is VMNetArchitectureCmd)) vm.Context.Architecture.SignalRedraw();
                 }
                 if (vm.FSOVAsyncLoading) return false; //a lot state is still loading
                 if (timer.ElapsedMilliseconds > MAX_TICK_MS) break;

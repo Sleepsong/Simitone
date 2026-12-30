@@ -48,6 +48,7 @@ namespace Simitone.Client.Network.Coop
         public const int NoBudget = int.MinValue; //no family on the lot
         //Sims claimed by a command that has not run yet, so two players cannot take the same Sim in one tick
         private readonly Dictionary<short, uint> PendingClaims = new Dictionary<short, uint>();
+        private volatile bool ArchitecturePending; //something built is about to change the lot
         private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
 
         public CoopServerDriver(IVMTSOGlobalLink globalLink) : base(globalLink)
@@ -90,8 +91,11 @@ namespace Simitone.Client.Network.Coop
             FixSimulationInfo(vm);
             if (TicksSinceFreshSync < FRESH_SYNC_COOLDOWN) TicksSinceFreshSync++;
             PendingSpeeds.Add((short)System.Math.Max(short.MinValue, System.Math.Min(short.MaxValue, vm.SpeedMultiplier)));
+            var redraw = ArchitecturePending; //set once the command is queued, so if it is set, this tick runs it
+            ArchitecturePending = false;
             var result = base.Tick(vm);
             RecordBudget();
+            if (redraw) vm.Context.Architecture.SignalRedraw();
             //again, now: a lot is loaded by a command inside the tick, and the state for guests is taken at the
             //end of that same tick. It is written out in the background with this part last, well after we return.
             FixSimulationInfo(vm);
@@ -232,6 +236,8 @@ namespace Simitone.Client.Network.Coop
             }
 
             base.SendCommand(cmd);
+            //filling a room does not ask for a redraw: whoever does it gets one from their own cursor, the others do not
+            if (cmd is VMNetArchitectureCmd arch && arch.Verified) ArchitecturePending = true;
         }
 
         /// <summary>
