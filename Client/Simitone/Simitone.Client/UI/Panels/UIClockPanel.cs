@@ -15,6 +15,8 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
+using Simitone.Client.Network.Coop;
+
 namespace Simitone.Client.UI.Panels
 {
     public class UIClockPanel : UICachedContainer
@@ -157,9 +159,12 @@ namespace Simitone.Client.UI.Panels
             var game = FSO.Client.UI.Framework.UIScreen.Current as Simitone.Client.UI.Screens.TS1GameScreen;
             if (game != null && game.IsCoopGuest)
             {
-                return; //only the host controls the clock
+                CoopManager.RequestSpeed((speed == 4) ? 0 : speed); //the host controls the clock
+                if (Expand) SetExpanded(false);
+                return;
             }
             if (VM.SpeedMultiplier == -1) return;
+            var before = VM.SpeedMultiplier;
             switch (VM.SpeedMultiplier)
             {
                 case 0:
@@ -215,6 +220,7 @@ namespace Simitone.Client.UI.Panels
                 case 2: VM.SpeedMultiplier = 3; break;
                 case 3: VM.SpeedMultiplier = 10; break;
             }
+            CoopManager.HostChoseSpeed(before, VM.SpeedMultiplier);
 
             if (Expand) SetExpanded(false);
         }

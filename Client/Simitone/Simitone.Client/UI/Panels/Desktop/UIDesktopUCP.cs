@@ -19,6 +19,8 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
+using Simitone.Client.Network.Coop;
+
 namespace Simitone.Client.UI.Panels.Desktop
 {
     public class UIDesktopUCP : UICachedContainer
@@ -489,9 +491,11 @@ namespace Simitone.Client.UI.Panels.Desktop
             var vm = Game.vm;
             if (Game.IsCoopGuest)
             {
-                return; //only the host controls the clock
+                CoopManager.RequestSpeed((speed == 4) ? 0 : speed); //the host controls the clock
+                return;
             }
             if (vm.SpeedMultiplier == -1) return;
+            var before = vm.SpeedMultiplier;
             switch (vm.SpeedMultiplier)
             {
                 case 0:
@@ -547,6 +551,7 @@ namespace Simitone.Client.UI.Panels.Desktop
                 case 2: vm.SpeedMultiplier = 3; break;
                 case 3: vm.SpeedMultiplier = 10; break;
             }
+            CoopManager.HostChoseSpeed(before, vm.SpeedMultiplier);
         }
     }
 }

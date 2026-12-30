@@ -54,8 +54,8 @@ namespace Simitone.Client.Network.Coop
         /// </summary>
         public Func<string, byte[]> ReadHouse;
 
-        /// <summary>A guest asked for a game speed (0 pause, 1-3 as on the clock).</summary>
-        public event Action<int> OnSpeedRequest;
+        /// <summary>A guest (by player ID) asked for a game speed (0 pause, 1-3 as on the clock).</summary>
+        public event Action<uint, int> OnSpeedRequest;
         /// <summary>A guest (an ID and their name) joined (true) or left (false).</summary>
         public event Action<uint, string, bool> OnGuestChange;
         /// <summary>
@@ -254,7 +254,7 @@ namespace Simitone.Client.Network.Coop
                         break;
                     case CoopFrameKind.SpeedRequest:
                         if (guest != null && frame.Data.Length == 1 && frame.Data[0] <= 3)
-                            OnSpeedRequest?.Invoke(frame.Data[0]);
+                            OnSpeedRequest?.Invoke(guest.PersistID, frame.Data[0]);
                         break;
                     case CoopFrameKind.Closed:
                         Connections.TryRemove(conn, out _);

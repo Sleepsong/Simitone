@@ -654,6 +654,15 @@ namespace Simitone.Client.UI.Screens
             }
         }
 
+        /// <summary>The player picked a speed (0 pause, 1-3 as on the clock).</summary>
+        private void ChooseSpeed(int speed)
+        {
+            if (vm == null) return;
+            var before = vm.SpeedMultiplier;
+            ChangeSpeedTo(speed);
+            if (!IsCoopGuest) CoopManager.HostChoseSpeed(before, vm.SpeedMultiplier);
+        }
+
         public void ChangeSpeedTo(int speed)
         {
             //0 speed is 0x
@@ -665,6 +674,7 @@ namespace Simitone.Client.UI.Screens
             if (IsCoopGuest)
             {
                 //the host owns the clock. Every tick it sends carries the speed to run it at.
+                CoopManager.RequestSpeed(speed);
                 return;
             }
             if (vm.SpeedMultiplier == -1) return;
@@ -757,11 +767,11 @@ namespace Simitone.Client.UI.Screens
             TestMode.Update(this);
 
             var nofocus = state.InputManager.GetFocus() == null;
-            if (nofocus && state.NewKeys.Contains(Keys.D1)) ChangeSpeedTo(1);
-            if (nofocus && state.NewKeys.Contains(Keys.D2)) ChangeSpeedTo(2);
-            if (nofocus && state.NewKeys.Contains(Keys.D3)) ChangeSpeedTo(3);
-            if (nofocus && state.NewKeys.Contains(Keys.P)) ChangeSpeedTo(0);
-            if (nofocus && state.NewKeys.Contains(Keys.D0))
+            if (nofocus && state.NewKeys.Contains(Keys.D1)) ChooseSpeed(1);
+            if (nofocus && state.NewKeys.Contains(Keys.D2)) ChooseSpeed(2);
+            if (nofocus && state.NewKeys.Contains(Keys.D3)) ChooseSpeed(3);
+            if (nofocus && state.NewKeys.Contains(Keys.P)) ChooseSpeed(0);
+            if (nofocus && !IsCoopGuest && state.NewKeys.Contains(Keys.D0))
             {
                 //frame advance
                 ChangeSpeedTo(1);

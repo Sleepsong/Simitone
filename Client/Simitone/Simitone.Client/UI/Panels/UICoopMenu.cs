@@ -92,7 +92,8 @@ namespace Simitone.Client.UI.Panels
                 ((host.GuestCount == 0) ? "Nobody has joined yet." : (host.GuestCount == 1) ? "One guest is playing." : host.GuestCount + " guests are playing.") + "\n\n" +
                 "A friend on your home network presses the co-op button, chooses Join and types " +
                 ((addresses.Count == 0) ? "this computer's address" : (addresses.Count == 1) ? addresses[0] : "one of " + string.Join(", ", addresses)) + ".\n" +
-                "Over the internet they need your public address instead, and your router has to pass port " + host.Port + " on to this computer.";
+                "Over the internet they need your public address instead, and your router has to pass port " + host.Port + " on to this computer.\n\n" +
+                (CoopOptions.GuestsControlSpeed ? "Guests can pause the game and change its speed." : "Guests can pause the game, but only you can change its speed.");
             Present(new UIAlertOptions()
             {
                 Title = "Co-op",
@@ -100,6 +101,11 @@ namespace Simitone.Client.UI.Panels
                 Buttons = new UIAlertButton[]
                 {
                     Button(UIAlertButtonType.OK, "Keep Hosting", null),
+                    Button(UIAlertButtonType.Yes, CoopOptions.GuestsControlSpeed ? "Guests: Pause Only" : "Guests: Any Speed", () =>
+                    {
+                        CoopOptions.GuestsControlSpeed = !CoopOptions.GuestsControlSpeed;
+                        ShowHosting();
+                    }),
                     Button(UIAlertButtonType.Cancel, "Stop Hosting", CoopManager.StopHosting)
                 }
             });

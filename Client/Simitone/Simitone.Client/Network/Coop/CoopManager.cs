@@ -64,10 +64,21 @@ namespace Simitone.Client.Network.Coop
         private static void Announce(string text, uint about)
         {
             if (about != CoopProtocol.HostPlayerID) Say(text);
+            Host?.SendToGuests(CoopFrameKind.News, PackText(text), about);
+        }
+
+        /// <summary>On the host: tells one guest.</summary>
+        private static void Tell(uint guestID, string text)
+        {
+            Host?.SendTo(guestID, CoopFrameKind.News, PackText(text));
+        }
+
+        private static byte[] PackText(string text)
+        {
             using (var stream = new System.IO.MemoryStream())
             {
                 using (var writer = new System.IO.BinaryWriter(stream)) writer.Write(text);
-                Host?.SendToGuests(CoopFrameKind.News, stream.ToArray(), about);
+                return stream.ToArray();
             }
         }
 
@@ -150,6 +161,75 @@ namespace Simitone.Client.Network.Coop
             return (bytes / (1024.0 * 1024.0)).ToString("0.0") + " MB";
         }
 
+        #region Speed
+
+        private static uint PausedBy; //the player who stopped the game, while it is stopped
+        private static int SpeedBeforePause = 1; //as on the clock
+
+        /// <summary>A guest's player chose a speed (0 pause, 1-3 as on the clock). The host decides.</summary>
+        public static void RequestSpeed(int speed)
+        {
+            Guest?.RequestSpeed(speed);
+        }
+
+        /// <summary>
+        /// The host's player chose a speed, and the game now runs at it. Guests see the clock change, but not who
+        /// stopped the game or that it is not meant to be stuck.
+        /// </summary>
+        public static void HostChoseSpeed(int before, int now)
+        {
+            if (!HasGuests || (before == 0) == (now == 0)) return;
+            if (now == 0) NotePause(CoopProtocol.HostPlayerID, before);
+            Announce(PlayerName(CoopProtocol.HostPlayerID) + ((now == 0) ? " paused the game" : " resumed the game"), CoopProtocol.HostPlayerID);
+        }
+
+        private static void NotePause(uint player, int multiplier)
+        {
+            PausedBy = player;
+            SpeedBeforePause = (multiplier >= 10) ? 3 : (multiplier >= 3) ? 2 : 1;
+        }
+
+        private static void GuestSpeedRequest(uint guestID, int speed)
+        {
+            var game = Game;
+            var vm = game?.vm;
+            if (vm == null || vm.SpeedMultiplier < 0 || vm.GlobalBlockingDialog != null) return; //stopped for a question, or in a menu
+            var before = vm.SpeedMultiplier;
+            var name = PlayerName(guestID);
+            if (speed == 0)
+            {
+                if (before == 0) return;
+                NotePause(guestID, before);
+                game.ChangeSpeedTo(0);
+                Announce(name + " paused the game", guestID);
+                return;
+            }
+            if (before == 0)
+            {
+                if (!CoopOptions.GuestsControlSpeed)
+                {
+                    if (PausedBy == CoopProtocol.HostPlayerID || PausedBy == 0)
+                    {
+                        Tell(guestID, "The host paused the game, and has to start it again");
+                        return;
+                    }
+                    speed = SpeedBeforePause;
+                }
+                game.ChangeSpeedTo(speed);
+                Announce(name + " resumed the game", guestID);
+                return;
+            }
+            if (!CoopOptions.GuestsControlSpeed)
+            {
+                Tell(guestID, "Only the host can change the speed, but you can pause");
+                return;
+            }
+            game.ChangeSpeedTo(speed);
+            if (vm.SpeedMultiplier != before) Announce(name + " set the speed to " + ((speed == 1) ? "normal" : (speed == 2) ? "fast" : "ultra fast"), guestID);
+        }
+
+        #endregion
+
         #region Hosting
 
         //where the host is, as last told by its screens. Tracked even when not hosting.
@@ -187,10 +267,7 @@ namespace Simitone.Client.Network.Coop
             {
                 Console.WriteLine("COOP sending " + files + " files (" + FormatSize(bytes) + ") to " + (name == "" ? "a guest" : name));
             };
-            session.OnSpeedRequest += (speed) =>
-            {
-                if (CoopOptions.GuestsControlSpeed) Game?.ChangeSpeedTo(speed);
-            };
+            session.OnSpeedRequest += GuestSpeedRequest;
             session.OnGuestChange += (guestID, name, joined) =>
             {
                 Announce((name == "" ? "Your friend" : name) + (joined ? " joined the game" : " left the game"), guestID);
