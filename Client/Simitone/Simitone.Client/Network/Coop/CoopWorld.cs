@@ -28,6 +28,8 @@ namespace Simitone.Client.Network.Coop
         public short LotTransitInfo;
         /// <summary>The speed the lot goes back to once the question the game is stopped for is answered (0 if there is none).</summary>
         public short ResumeSpeed;
+        /// <summary>The lot's "nobody lives here" flag (game global 32). It is set from outside the simulation, too late for the lot state.</summary>
+        public short Simless;
         /// <summary>The active members (FAMI.RuntimeSubset) of each family that has any. Not part of the neighbourhood file.</summary>
         public Dictionary<ushort, uint[]> ActiveMembers = new Dictionary<ushort, uint[]>();
 
@@ -72,6 +74,7 @@ namespace Simitone.Client.Network.Coop
                     writer.Write(DowntownSimGUID);
                     writer.Write(LotTransitInfo);
                     writer.Write(ResumeSpeed);
+                    writer.Write(Simless);
                     writer.Write(ActiveMembers.Count);
                     foreach (var family in ActiveMembers)
                     {
@@ -114,6 +117,7 @@ namespace Simitone.Client.Network.Coop
                 world.DowntownSimGUID = reader.ReadUInt32();
                 world.LotTransitInfo = reader.ReadInt16();
                 world.ResumeSpeed = reader.ReadInt16();
+                world.Simless = reader.ReadInt16();
                 var families = reader.ReadInt32();
                 if (families < 0 || families > 1024) throw new InvalidDataException("Bad family count " + families);
                 for (int f = 0; f < families; f++)

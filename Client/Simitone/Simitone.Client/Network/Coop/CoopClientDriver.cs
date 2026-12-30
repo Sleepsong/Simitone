@@ -156,6 +156,7 @@ namespace Simitone.Client.Network.Coop
                     vm.GlobalBlockingDialog = null;
                     CoopServerDriver.RelinkDialog(vm);
                     vm.LastSpeedMultiplier = CoopWorld.AppliedWorld?.ResumeSpeed ?? 0;
+                    if (CoopWorld.AppliedWorld != null) vm.SetGlobalValue(32, CoopWorld.AppliedWorld.Simless);
                     LastTick = next.Tick.TickID;
                 }
                 else

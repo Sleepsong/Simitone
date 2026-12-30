@@ -49,6 +49,8 @@ namespace Simitone.Client.Network.Coop
         //Sims claimed by a command that has not run yet, so two players cannot take the same Sim in one tick
         private readonly Dictionary<short, uint> PendingClaims = new Dictionary<short, uint>();
         private volatile bool ArchitecturePending; //something built is about to change the lot
+        /// <summary>Set while a lot is being loaded: whether it is one without a household (game global 32), to apply once it has.</summary>
+        public bool? LoadingSimless;
         private bool DialogAnswerPending; //the open question has been answered by a command that has not run yet
 
         public CoopServerDriver(IVMTSOGlobalLink globalLink) : base(globalLink)
@@ -95,6 +97,12 @@ namespace Simitone.Client.Network.Coop
             ArchitecturePending = false;
             var result = base.Tick(vm);
             RecordBudget();
+            if (LoadingSimless != null)
+            {
+                //before the state guests get is accompanied with the rest, below
+                vm.SetGlobalValue(32, (short)(LoadingSimless.Value ? 1 : 0));
+                LoadingSimless = null;
+            }
             if (redraw) vm.Context.Architecture.SignalRedraw();
             //again, now: a lot is loaded by a command inside the tick, and the state for guests is taken at the
             //end of that same tick. It is written out in the background with this part last, well after we return.
@@ -184,6 +192,7 @@ namespace Simitone.Client.Network.Coop
             {
                 var world = CoopWorld.Capture();
                 world.ResumeSpeed = (short)vm.LastSpeedMultiplier;
+                world.Simless = vm.GetGlobalValue(32);
                 SyncWorld = world.Pack();
             }
             catch (System.Exception e)

@@ -1222,6 +1222,7 @@ namespace Simitone.Client.UI.Screens
             }
 
             var isSimless = (ActiveFamily == null && !isSurrounding);
+            if (!isSurrounding && Driver is CoopServerDriver coopDriver) coopDriver.LoadingSimless = isSimless;
             vm.SpeedMultiplier = -1;
             vm.Tick();
             vm.SpeedMultiplier = 1;
