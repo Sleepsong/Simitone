@@ -63,6 +63,7 @@ namespace Simitone.Client.UI.Screens
         private readonly List<UILabel> CoopStatusLabels = new List<UILabel>(); //what a player is waiting for, and what just happened
         private string CoopStatusShown;
         private UIMobileAlert CoopLeaveAlert;
+        private UICoopNames CoopNames; //the other players' names over their Sims, on a lot
         private UICoopPointers CoopPointers; //the other players' mouse pointers, while the neighbourhood is showing
         private UIElasticButton GuestCoopButton; //a guest has none of the neighbourhood's buttons, so it gets the co-op one by itself
         private UINeighbourhoodSwitcher TS1NeighSwitcher;
@@ -539,6 +540,27 @@ namespace Simitone.Client.UI.Screens
             return !((Driver as CoopServerDriver)?.IsConnectedPlayer(sim.PersistID) ?? false);
         }
 
+        /// <summary>The co-op player in the session who is controlling this Sim right now, or 0.</summary>
+        public uint CoopPlayerOf(VMEntity sim)
+        {
+            if (sim.PersistID == 0 || (!IsCoopGuest && !HasCoopGuests)) return 0;
+            return (sim.PersistID == vm.MyUID || !CanControl(sim)) ? sim.PersistID : 0;
+        }
+
+        /// <summary>Shows the names of the other players over their Sims, just above the lot and under everything else.</summary>
+        private void UpdateCoopNames()
+        {
+            var wanted = vm != null && LotControl?.Parent == this && (IsCoopGuest || HasCoopGuests);
+            if (CoopNames != null && (!wanted || CoopNames.Parent != this))
+            {
+                if (CoopNames.Parent == this) Remove(CoopNames);
+                CoopNames = null;
+            }
+            if (!wanted || CoopNames != null) return;
+            CoopNames = new UICoopNames(this);
+            AddAt(GetChildren().IndexOf(LotControl) + 1, CoopNames);
+        }
+
         /// <summary>
         /// Whether this Sim is one the player's household can control on this lot. Normally that is the family's
         /// active members: everyone at home, but only the Sim who made the trip on a community lot. In co-op it is
@@ -742,6 +764,7 @@ namespace Simitone.Client.UI.Screens
             //a guest is told what it is waiting for; a host at the neighbourhood, that it is hosting and for whom
             SetCoopStatus(CoopStatus());
             UpdateCoopPointers(state);
+            UpdateCoopNames();
             UpdateGuestCoopButton();
             //a guest that is not on a lot yet (watching the host's neighbourhood, or waiting) has no buttons of
             //its own, so Escape offers the way out
